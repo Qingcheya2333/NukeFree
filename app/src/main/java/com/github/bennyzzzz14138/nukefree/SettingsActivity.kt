@@ -91,9 +91,7 @@ private fun MainScreen(xposedLoaded: Boolean) {
             LocalConfig.PREF_QUICK_PHRASE to context.getString(R.string.feat_quick_phrase) to context.getString(R.string.feat_quick_phrase_desc),
             LocalConfig.PREF_CLEAN_FOOTER to context.getString(R.string.feat_clean_footer) to context.getString(R.string.feat_clean_footer_desc),
             LocalConfig.PREF_STRICT_STEALTH to context.getString(R.string.feat_strict_stealth) to context.getString(R.string.feat_strict_stealth_desc),
-            LocalConfig.PREF_UI_THEME to context.getString(R.string.feat_ui_theme) to context.getString(R.string.feat_ui_theme_desc),
-            LocalConfig.PREF_CUSTOM_ACCENT to context.getString(R.string.feat_custom_accent) to context.getString(R.string.feat_custom_accent_desc),
-            LocalConfig.PREF_CHAT_BG to context.getString(R.string.feat_chat_bg) to context.getString(R.string.feat_chat_bg_desc)
+            LocalConfig.PREF_UI_SKIN to context.getString(R.string.feat_ui_skin) to context.getString(R.string.feat_ui_skin_desc)
         )
         Text(context.getString(R.string.group_wechat), fontSize = 18.sp)
         toggles.forEach { (key, title, desc) ->

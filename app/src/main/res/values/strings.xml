@@ -27,14 +27,10 @@
     <string name="feat_quick_phrase_desc">聊天输入框长按弹出自定义短语面板</string>
     <string name="feat_clean_footer">清理微信底栏入口</string>
     <string name="feat_clean_footer_desc">隐藏发现页指定入口</string>
+    <string name="feat_ui_skin">浅色皮肤（侧栏+面板）</string>
+    <string name="feat_ui_skin_desc">按设计稿还原的浅色界面：左侧可展开导航栏、会话行与面板，纯视觉层</string>
     <string name="feat_strict_stealth">强模式伪装（默认开启）</string>
     <string name="feat_strict_stealth_desc">隐藏栈帧、安装列表、注入路径与框架属性；若微信异常可关闭</string>
-    <string name="feat_ui_theme">UI 主题美化</string>
-    <string name="feat_ui_theme_desc">状态栏/导航栏配色与底栏图标着色（5 套预设主题）</string>
-    <string name="feat_custom_accent">自定义强调色</string>
-    <string name="feat_custom_accent_desc">自定义底栏图标与主题强调色（#RRGGBB）</string>
-    <string name="feat_chat_bg">聊天背景自定义</string>
-    <string name="feat_chat_bg_desc">纯色或本机图片作为聊天列表背景</string>
     <string name="group_tools">数据与管理</string>
     <string name="btn_export">导出配置</string>
     <string name="btn_import">导入配置</string>

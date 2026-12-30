@@ -27,14 +27,10 @@
     <string name="feat_quick_phrase_desc">Long-press input box for phrase list</string>
     <string name="feat_clean_footer">Hide Discover items</string>
     <string name="feat_clean_footer_desc">Hide selected Discover entries</string>
+    <string name="feat_ui_skin">Light skin (rail + panel)</string>
+    <string name="feat_ui_skin_desc">Design-spec light UI: expandable left rail, conversation rows and panel (visual layer only)</string>
     <string name="feat_strict_stealth">Strict stealth (default on)</string>
     <string name="feat_strict_stealth_desc">Hide stack frames, install list, injection paths and framework props</string>
-    <string name="feat_ui_theme">UI theme</string>
-    <string name="feat_ui_theme_desc">Status bar and bottom tab tint (5 presets)</string>
-    <string name="feat_custom_accent">Custom accent color</string>
-    <string name="feat_custom_accent_desc">Custom accent tint (#RRGGBB)</string>
-    <string name="feat_chat_bg">Chat background</string>
-    <string name="feat_chat_bg_desc">Solid color or local image for chat list</string>
     <string name="group_tools">Data &amp; tools</string>
     <string name="btn_export">Export config</string>
     <string name="btn_import">Import config</string>
