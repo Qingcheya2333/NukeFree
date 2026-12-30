@@ -303,7 +303,9 @@ class NukeFreeEntry : IXposedHookLoadPackage {
                 return
             }
             XposedBridge.hookMethod(m, object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) = runCatching { body(param) }
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    runCatching { body(param) }
+                }
             })
             log("hooked $className.$methodName")
         }.onFailure { log("hook fail $className.$methodName: ${it.message}") }
@@ -324,7 +326,9 @@ class NukeFreeEntry : IXposedHookLoadPackage {
                 return
             }
             XposedBridge.hookAllMethods(cls, methodName, object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) = runCatching { body(param) }
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    runCatching { body(param) }
+                }
             })
             log("hooked all $className.$methodName")
         }.onFailure { log("hookAll fail $className.$methodName: ${it.message}") }

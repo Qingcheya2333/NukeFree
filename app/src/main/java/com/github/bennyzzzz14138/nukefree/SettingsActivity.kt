@@ -79,19 +79,19 @@ private fun MainScreen(xposedLoaded: Boolean) {
         Spacer(Modifier.height(12.dp))
 
         val toggles = listOf(
-            LocalConfig.PREF_ANTI_REVOKE to context.getString(R.string.feat_anti_revoke) to context.getString(R.string.feat_anti_revoke_desc),
-            LocalConfig.PREF_ANTI_MOMENTS_REVOKE to context.getString(R.string.feat_anti_moments_revoke) to context.getString(R.string.feat_anti_moments_revoke_desc),
-            LocalConfig.PREF_RED_PACKET_TIP to context.getString(R.string.feat_red_packet_tip) to context.getString(R.string.feat_red_packet_tip_desc),
-            LocalConfig.PREF_AUTO_ORIGINAL to context.getString(R.string.feat_auto_original) to context.getString(R.string.feat_auto_original_desc),
-            LocalConfig.PREF_MESSAGE_TIME to context.getString(R.string.feat_message_time) to context.getString(R.string.feat_message_time_desc),
-            LocalConfig.PREF_MODIFY_MESSAGE to context.getString(R.string.feat_modify_message) to context.getString(R.string.feat_modify_message_desc),
-            LocalConfig.PREF_REPLACE_AVATAR to context.getString(R.string.feat_replace_avatar) to context.getString(R.string.feat_replace_avatar_desc),
-            LocalConfig.PREF_ENCRYPTED_PIN to context.getString(R.string.feat_encrypted_pin) to context.getString(R.string.feat_encrypted_pin_desc),
-            LocalConfig.PREF_AUTO_REPLY to context.getString(R.string.feat_auto_reply) to context.getString(R.string.feat_auto_reply_desc),
-            LocalConfig.PREF_QUICK_PHRASE to context.getString(R.string.feat_quick_phrase) to context.getString(R.string.feat_quick_phrase_desc),
-            LocalConfig.PREF_CLEAN_FOOTER to context.getString(R.string.feat_clean_footer) to context.getString(R.string.feat_clean_footer_desc),
-            LocalConfig.PREF_STRICT_STEALTH to context.getString(R.string.feat_strict_stealth) to context.getString(R.string.feat_strict_stealth_desc),
-            LocalConfig.PREF_UI_SKIN to context.getString(R.string.feat_ui_skin) to context.getString(R.string.feat_ui_skin_desc)
+            Triple(LocalConfig.PREF_ANTI_REVOKE, context.getString(R.string.feat_anti_revoke), context.getString(R.string.feat_anti_revoke_desc)),
+            Triple(LocalConfig.PREF_ANTI_MOMENTS_REVOKE, context.getString(R.string.feat_anti_moments_revoke), context.getString(R.string.feat_anti_moments_revoke_desc)),
+            Triple(LocalConfig.PREF_RED_PACKET_TIP, context.getString(R.string.feat_red_packet_tip), context.getString(R.string.feat_red_packet_tip_desc)),
+            Triple(LocalConfig.PREF_AUTO_ORIGINAL, context.getString(R.string.feat_auto_original), context.getString(R.string.feat_auto_original_desc)),
+            Triple(LocalConfig.PREF_MESSAGE_TIME, context.getString(R.string.feat_message_time), context.getString(R.string.feat_message_time_desc)),
+            Triple(LocalConfig.PREF_MODIFY_MESSAGE, context.getString(R.string.feat_modify_message), context.getString(R.string.feat_modify_message_desc)),
+            Triple(LocalConfig.PREF_REPLACE_AVATAR, context.getString(R.string.feat_replace_avatar), context.getString(R.string.feat_replace_avatar_desc)),
+            Triple(LocalConfig.PREF_ENCRYPTED_PIN, context.getString(R.string.feat_encrypted_pin), context.getString(R.string.feat_encrypted_pin_desc)),
+            Triple(LocalConfig.PREF_AUTO_REPLY, context.getString(R.string.feat_auto_reply), context.getString(R.string.feat_auto_reply_desc)),
+            Triple(LocalConfig.PREF_QUICK_PHRASE, context.getString(R.string.feat_quick_phrase), context.getString(R.string.feat_quick_phrase_desc)),
+            Triple(LocalConfig.PREF_CLEAN_FOOTER, context.getString(R.string.feat_clean_footer), context.getString(R.string.feat_clean_footer_desc)),
+            Triple(LocalConfig.PREF_STRICT_STEALTH, context.getString(R.string.feat_strict_stealth), context.getString(R.string.feat_strict_stealth_desc)),
+            Triple(LocalConfig.PREF_UI_SKIN, context.getString(R.string.feat_ui_skin), context.getString(R.string.feat_ui_skin_desc))
         )
         Text(context.getString(R.string.group_wechat), fontSize = 18.sp)
         toggles.forEach { (key, title, desc) ->
