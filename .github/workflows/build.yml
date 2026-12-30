@@ -1,0 +1,23 @@
+name: Build NukeFree APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build release APK on GitHub cloud
+        run: chmod +x ./gradlew && ./gradlew assembleRelease --no-daemon
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NukeFree-release
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
