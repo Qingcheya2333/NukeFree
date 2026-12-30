@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.Toast
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -36,6 +37,9 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         if (cfg(LocalConfig.PREF_STRICT_STEALTH, true)) {
             runCatching { AntiDetection.install(cl) }
         }
+
+        // UI 美化（8.0.81 适配，默认关闭，按需开启）
+        runCatching { UiBeautify.install(lpparam) }
 
         hookContext(cl)
         hookLauncherUi(cl)
@@ -101,7 +105,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         val items = arrayOf(
             "防撤回（文字/图片）", "朋友圈防撤回", "红包/转账提醒", "发送原图默认开启",
             "消息精确时间", "修改聊天记录（新）", "替换好友头像", "自动回复",
-            "快捷短语", "支付 PIN 加密", "清理发现页", "强模式伪装", "导出/导入配置", "关于 NukeFree"
+            "快捷短语", "支付 PIN 加密", "清理发现页", "强模式伪装",
+            "UI 主题美化", "自定义强调色", "聊天背景", "导出/导入配置", "关于 NukeFree"
         )
         val checked = booleanArrayOf(
             cfg(LocalConfig.PREF_ANTI_REVOKE), cfg(LocalConfig.PREF_ANTI_MOMENTS_REVOKE),
@@ -110,7 +115,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             cfg(LocalConfig.PREF_REPLACE_AVATAR), cfg(LocalConfig.PREF_AUTO_REPLY),
             cfg(LocalConfig.PREF_QUICK_PHRASE), cfg(LocalConfig.PREF_ENCRYPTED_PIN),
             cfg(LocalConfig.PREF_CLEAN_FOOTER), cfg(LocalConfig.PREF_STRICT_STEALTH, true),
-            false, false
+            cfg(LocalConfig.PREF_UI_THEME), cfg(LocalConfig.PREF_CUSTOM_ACCENT),
+            cfg(LocalConfig.PREF_CHAT_BG), false, false
         )
         val keys = arrayOf(
             LocalConfig.PREF_ANTI_REVOKE, LocalConfig.PREF_ANTI_MOMENTS_REVOKE,
@@ -118,16 +124,26 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             LocalConfig.PREF_MESSAGE_TIME, LocalConfig.PREF_MODIFY_MESSAGE,
             LocalConfig.PREF_REPLACE_AVATAR, LocalConfig.PREF_AUTO_REPLY,
             LocalConfig.PREF_QUICK_PHRASE, LocalConfig.PREF_ENCRYPTED_PIN,
-            LocalConfig.PREF_CLEAN_FOOTER, LocalConfig.PREF_STRICT_STEALTH
+            LocalConfig.PREF_CLEAN_FOOTER, LocalConfig.PREF_STRICT_STEALTH,
+            LocalConfig.PREF_UI_THEME, LocalConfig.PREF_CUSTOM_ACCENT,
+            LocalConfig.PREF_CHAT_BG
         )
         AlertDialog.Builder(act)
             .setTitle("NukeFree · 本地设置（无 VIP）")
             .setMultiChoiceItems(items, checked) { _, which, isChecked ->
-                if (which < keys.size) ctx()?.let { LocalConfig.setBool(it, keys[which], isChecked) }
-                else if (isChecked) {
+                if (which < keys.size) {
+                    ctx()?.let { LocalConfig.setBool(it, keys[which], isChecked) }
+                    if (isChecked) {
+                        when (keys[which]) {
+                            LocalConfig.PREF_UI_THEME -> showThemePicker(act)
+                            LocalConfig.PREF_CUSTOM_ACCENT -> showColorInput(act, LocalConfig.KEY_ACCENT, "#4FC3F7")
+                            LocalConfig.PREF_CHAT_BG -> showBgInput(act)
+                        }
+                    }
+                } else if (isChecked) {
                     when (which) {
-                        12 -> showConfigTransfer(act)
-                        13 -> AlertDialog.Builder(act).setTitle("关于 NukeFree")
+                        15 -> showConfigTransfer(act)
+                        16 -> AlertDialog.Builder(act).setTitle("关于 NukeFree")
                             .setMessage(act.getString(R.string.about_text))
                             .setPositiveButton("关闭", null).show()
                     }
@@ -135,6 +151,52 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             }
             .setPositiveButton("完成", null)
             .show()
+    }
+
+    private fun showThemePicker(act: Activity) {
+        val names = UiBeautify.THEMES.keys.toTypedArray()
+        val labels = arrayOf("默认（不干预）", "午夜蓝黑 midnight", "樱花 sakura", "薄荷 mint", "琥珀 amber", "赛博 cyber")
+        AlertDialog.Builder(act).setTitle("选择 UI 主题").setItems(labels) { _, i ->
+            ctx()?.let { LocalConfig.setString(it, LocalConfig.KEY_THEME, names[i]) }
+            Toast.makeText(act, "已选 ${labels[i]}，重新进入页面生效", Toast.LENGTH_SHORT).show()
+        }.show()
+    }
+
+    private fun showColorInput(act: Activity, key: String, hint: String) {
+        val input = EditText(act).apply {
+            this.hint = hint
+            setText(ctx()?.let { LocalConfig.getString(it, key, hint) } ?: hint)
+        }
+        AlertDialog.Builder(act).setTitle("输入颜色（#RRGGBB）").setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val v = input.text.toString().trim()
+                if (v.matches(Regex("#[0-9a-fA-F]{6}"))) {
+                    ctx()?.let { LocalConfig.setString(it, key, v) }
+                    Toast.makeText(act, "已保存，重新进入页面生效", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(act, "颜色格式不对", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("取消", null).show()
+    }
+
+    private fun showBgInput(act: Activity) {
+        val input = EditText(act).apply {
+            hint = "留空用主题色；#RRGGBB 纯色；或填本机图片绝对路径"
+            setText(ctx()?.let { LocalConfig.getString(it, LocalConfig.KEY_BG_COLOR, "") } ?: "")
+        }
+        AlertDialog.Builder(act).setTitle("聊天背景").setView(input)
+            .setPositiveButton("保存颜色") { _, _ ->
+                val v = input.text.toString().trim()
+                if (v.isEmpty() || v.matches(Regex("#[0-9a-fA-F]{6}"))) {
+                    ctx()?.let {
+                        LocalConfig.setString(it, LocalConfig.KEY_BG_COLOR, v)
+                        LocalConfig.setString(it, LocalConfig.KEY_BG_IMAGE, "")
+                    }
+                    Toast.makeText(act, "已保存，重新进入聊天生效", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(act, "格式不对，需 #RRGGBB", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("选图片路径") { _, _ ->
+                showColorInput(act, LocalConfig.KEY_BG_IMAGE, "/sdcard/Pictures/bg.jpg")
+            }
+            .setNegativeButton("取消", null).show()
     }
 
     private fun showConfigTransfer(act: Activity) {

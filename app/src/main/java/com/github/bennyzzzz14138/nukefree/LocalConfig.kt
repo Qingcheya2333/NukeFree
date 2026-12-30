@@ -21,6 +21,10 @@ object LocalConfig {
     private const val KEY_REPLY_RULES = "reply_rules"
     private const val KEY_QUICK_PHRASES = "quick_phrases"
     private const val KEY_HIDDEN_DISCOVER = "hidden_discover"
+    private const val KEY_UI_THEME = "ui_theme"
+    private const val KEY_UI_ACCENT = "ui_accent_color"
+    private const val KEY_CHAT_BG_COLOR = "chat_bg_color"
+    private const val KEY_CHAT_BG_IMAGE = "chat_bg_image_path"
     private const val AES_GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12
 
@@ -154,6 +158,13 @@ object LocalConfig {
     const val PREF_QUICK_PHRASE = "feat_quick_phrase"
     const val PREF_CLEAN_FOOTER = "feat_clean_footer"
     const val PREF_STRICT_STEALTH = "feat_strict_stealth"
+    const val PREF_UI_THEME = "feat_ui_theme"
+    const val PREF_CUSTOM_ACCENT = "feat_custom_accent"
+    const val PREF_CHAT_BG = "feat_chat_bg"
+    const val KEY_THEME = KEY_UI_THEME
+    const val KEY_ACCENT = KEY_UI_ACCENT
+    const val KEY_BG_COLOR = KEY_CHAT_BG_COLOR
+    const val KEY_BG_IMAGE = KEY_CHAT_BG_IMAGE
     const val KEY_AVATARS = KEY_AVATAR_MAP
     const val KEY_REPLIES = KEY_REPLY_RULES
     const val KEY_PHRASES = KEY_QUICK_PHRASES
