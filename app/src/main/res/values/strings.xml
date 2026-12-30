@@ -27,6 +27,8 @@
     <string name="feat_quick_phrase_desc">聊天输入框长按弹出自定义短语面板</string>
     <string name="feat_clean_footer">清理微信底栏入口</string>
     <string name="feat_clean_footer_desc">隐藏发现页指定入口</string>
+    <string name="feat_strict_stealth">强模式伪装（默认开启）</string>
+    <string name="feat_strict_stealth_desc">隐藏栈帧、安装列表、注入路径与框架属性；若微信异常可关闭</string>
     <string name="group_tools">数据与管理</string>
     <string name="btn_export">导出配置</string>
     <string name="btn_import">导入配置</string>

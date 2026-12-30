@@ -153,6 +153,7 @@ object LocalConfig {
     const val PREF_AUTO_REPLY = "feat_auto_reply"
     const val PREF_QUICK_PHRASE = "feat_quick_phrase"
     const val PREF_CLEAN_FOOTER = "feat_clean_footer"
+    const val PREF_STRICT_STEALTH = "feat_strict_stealth"
     const val KEY_AVATARS = KEY_AVATAR_MAP
     const val KEY_REPLIES = KEY_REPLY_RULES
     const val KEY_PHRASES = KEY_QUICK_PHRASES

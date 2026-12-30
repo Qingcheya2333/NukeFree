@@ -32,8 +32,10 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         val cl = lpparam.classLoader
         log("init for ${WxHookMap.HOST_VERSION} (local-only, no VIP)")
 
-        // 安装轻量伪装层，降低 Java 侧环境检测命中概率（fail-open）
-        runCatching { AntiDetection.install(cl) }
+        // 强模式伪装（默认开启；可在设置中关闭），降低 Java 侧环境检测命中概率（fail-open）
+        if (cfg(LocalConfig.PREF_STRICT_STEALTH, true)) {
+            runCatching { AntiDetection.install(cl) }
+        }
 
         hookContext(cl)
         hookLauncherUi(cl)
@@ -99,7 +101,7 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         val items = arrayOf(
             "防撤回（文字/图片）", "朋友圈防撤回", "红包/转账提醒", "发送原图默认开启",
             "消息精确时间", "修改聊天记录（新）", "替换好友头像", "自动回复",
-            "快捷短语", "支付 PIN 加密", "清理发现页", "导出/导入配置", "关于 NukeFree"
+            "快捷短语", "支付 PIN 加密", "清理发现页", "强模式伪装", "导出/导入配置", "关于 NukeFree"
         )
         val checked = booleanArrayOf(
             cfg(LocalConfig.PREF_ANTI_REVOKE), cfg(LocalConfig.PREF_ANTI_MOMENTS_REVOKE),
@@ -107,7 +109,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             cfg(LocalConfig.PREF_MESSAGE_TIME), cfg(LocalConfig.PREF_MODIFY_MESSAGE),
             cfg(LocalConfig.PREF_REPLACE_AVATAR), cfg(LocalConfig.PREF_AUTO_REPLY),
             cfg(LocalConfig.PREF_QUICK_PHRASE), cfg(LocalConfig.PREF_ENCRYPTED_PIN),
-            cfg(LocalConfig.PREF_CLEAN_FOOTER), false, false
+            cfg(LocalConfig.PREF_CLEAN_FOOTER), cfg(LocalConfig.PREF_STRICT_STEALTH, true),
+            false, false
         )
         val keys = arrayOf(
             LocalConfig.PREF_ANTI_REVOKE, LocalConfig.PREF_ANTI_MOMENTS_REVOKE,
@@ -115,7 +118,7 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             LocalConfig.PREF_MESSAGE_TIME, LocalConfig.PREF_MODIFY_MESSAGE,
             LocalConfig.PREF_REPLACE_AVATAR, LocalConfig.PREF_AUTO_REPLY,
             LocalConfig.PREF_QUICK_PHRASE, LocalConfig.PREF_ENCRYPTED_PIN,
-            LocalConfig.PREF_CLEAN_FOOTER
+            LocalConfig.PREF_CLEAN_FOOTER, LocalConfig.PREF_STRICT_STEALTH
         )
         AlertDialog.Builder(act)
             .setTitle("NukeFree · 本地设置（无 VIP）")
@@ -123,8 +126,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
                 if (which < keys.size) ctx()?.let { LocalConfig.setBool(it, keys[which], isChecked) }
                 else if (isChecked) {
                     when (which) {
-                        11 -> showConfigTransfer(act)
-                        12 -> AlertDialog.Builder(act).setTitle("关于 NukeFree")
+                        12 -> showConfigTransfer(act)
+                        13 -> AlertDialog.Builder(act).setTitle("关于 NukeFree")
                             .setMessage(act.getString(R.string.about_text))
                             .setPositiveButton("关闭", null).show()
                     }
