@@ -32,6 +32,9 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         val cl = lpparam.classLoader
         log("init for ${WxHookMap.HOST_VERSION} (local-only, no VIP)")
 
+        // 安装轻量伪装层，降低 Java 侧环境检测命中概率（fail-open）
+        runCatching { AntiDetection.install(cl) }
+
         hookContext(cl)
         hookLauncherUi(cl)
         hookAntiRevoke(cl)
