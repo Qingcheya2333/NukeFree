@@ -109,13 +109,7 @@ object AntiDetection {
             if (changed) throw ReplaceSignal(map)
         }
 
-        // 3) Class.forName(String) 单参探测
-        hookBefore("stealth.forname", Class::class.java.getDeclaredMethod("forName", String::class.java)) { chain ->
-            val name = chain.args.firstOrNull() as? String ?: return@hookBefore
-            if (HIDDEN_CLASS_TOKENS.any { name.startsWith(it) }) {
-                throw ReplaceSignal(null)
-            }
-        }
+        // 3) Class.forName hook 已移除：全局 hook 类加载影响微信自身启动，风险大于收益
 
         // 4) BufferedReader.readLine：过滤 proc 文件痕迹行
         hookAfter("stealth.readline", BufferedReader::class.java.getDeclaredMethod("readLine")) { chain, result ->

@@ -94,20 +94,26 @@ class NukeFreeEntry : XposedModule() {
 
     private fun installAllHooks() {
         val cl = hostLoader ?: return
-        if (cfg(LocalConfig.PREF_STRICT_STEALTH, true)) {
+        runCatching { hookContext(cl) }.onFailure { logErr("ctx fail", it) }
+        runCatching { hookLauncherUi(cl) }.onFailure { logErr("menu fail", it) }
+        // 皮肤：默认关
+        if (cfg(LocalConfig.PREF_UI_SKIN)) {
+            runCatching { SkinController.install(this, cl) { c -> cfgFor(c, LocalConfig.PREF_UI_SKIN) } }
+                .onFailure { logErr("skin fail", it) }
+        }
+        // 以下为高危/实验性 hook，默认全部关闭；开启对应开关才装
+        if (cfg(LocalConfig.PREF_ANTI_REVOKE)) runCatching { hookAntiRevoke(cl) }.onFailure { logErr("revoke fail", it) }
+        if (cfg(LocalConfig.PREF_RED_PACKET_TIP)) runCatching { hookRedPacket(cl) }.onFailure { logErr("rp fail", it) }
+        if (cfg(LocalConfig.PREF_AUTO_ORIGINAL)) runCatching { hookOriginalImage(cl) }.onFailure { logErr("orig fail", it) }
+        if (cfg(LocalConfig.PREF_MODIFY_MESSAGE)) runCatching { hookModifyMessage(cl) }.onFailure { logErr("modify fail", it) }
+        if (cfg(LocalConfig.PREF_REPLACE_AVATAR)) runCatching { hookAvatar(cl) }.onFailure { logErr("avatar fail", it) }
+        if (cfg(LocalConfig.PREF_AUTO_REPLY)) runCatching { hookAutoReply(cl) }.onFailure { logErr("reply fail", it) }
+        if (cfg(LocalConfig.PREF_CLEAN_FOOTER)) runCatching { hookDiscover(cl) }.onFailure { logErr("discover fail", it) }
+        // 强模式伪装：hook 大量系统高频方法，闪退排查期默认禁用，需显式开 PREF_STRICT_STEALTH
+        if (cfg(LocalConfig.PREF_STRICT_STEALTH, false)) {
             runCatching { AntiDetection.install(this, cl) }.onFailure { logErr("stealth fail", it) }
         }
-        runCatching { SkinController.install(this, cl) { c -> cfgFor(c, LocalConfig.PREF_UI_SKIN) } }
-            .onFailure { logErr("skin fail", it) }
-        hookContext(cl)
-        hookLauncherUi(cl)
-        hookAntiRevoke(cl)
-        hookRedPacket(cl)
-        hookOriginalImage(cl)
-        hookModifyMessage(cl)
-        hookAvatar(cl)
-        hookAutoReply(cl)
-        hookDiscover(cl)
+        log("hooks installed (safe mode: only menu by default)")
     }
 
     private fun cfgFor(c: Context?, key: String): Boolean = try {
