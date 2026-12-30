@@ -1,0 +1,24 @@
+# GitLab CI 云端构建 NukeFree APK（新 GitHub 账号被 Actions 冷处理时的备用方案）
+# 用法：把本目录推到 GitLab 新公开仓库，CI 自动运行；APK 在 Job 产物的 artifacts 里下载
+
+stages:
+  - build
+
+build-apk:
+  stage: build
+  image: eclipse-temurin:17-jdk
+  script:
+    - apt-get update -qq && apt-get install -y -qq wget unzip > /dev/null
+    - export ANDROID_SDK_ROOT=$CI_PROJECT_DIR/.android-sdk
+    - mkdir -p $ANDROID_SDK_ROOT/cmdline-tools
+    - wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/sdk.zip
+    - unzip -q /tmp/sdk.zip -d $ANDROID_SDK_ROOT/cmdline-tools
+    - mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest
+    - yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_ROOT "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null
+    - chmod +x ./gradlew
+    - ./gradlew assembleRelease --no-daemon
+  artifacts:
+    paths:
+      - app/build/outputs/apk/release/app-release-unsigned.apk
+    expire_in: 1 week
+  timeout: 40m
