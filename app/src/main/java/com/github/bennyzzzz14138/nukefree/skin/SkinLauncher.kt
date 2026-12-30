@@ -16,8 +16,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
 import java.lang.ref.WeakReference
 
 /**
@@ -60,7 +58,7 @@ object SkinLauncher {
     private val tabTitles = arrayOf("聊天", "通讯录", "发现", "我")
     private val tabKickers = arrayOf("WECHAT · 消息", "WECHAT · 联系人", "WECHAT · 探索", "WECHAT · 个人")
 
-    private fun log(m: String) = runCatching { XposedBridge.log("[NukeFree-Skin] $m") }
+    private fun log(m: String) { }
 
     fun attach(act: Activity) {
         val d = act.window.decorView as? ViewGroup ?: return
@@ -92,8 +90,13 @@ object SkinLauncher {
         val headerHeight = dp(ctx, 115f)
 
         // 取真实 MainTabUI 与 ViewPager
-        val mainTab = runCatching { XposedHelpers.callMethod(act, "n8") }.getOrNull()
-        val pager = mainTab?.let { runCatching { XposedHelpers.getObjectField(it, "mViewPager") }.getOrNull() } as? View
+        val mainTab = runCatching { act.javaClass.getMethod("n8").invoke(act) }.getOrNull()
+        val pager = mainTab?.let { tab ->
+        runCatching {
+            val f = tab.javaClass.getDeclaredField("mViewPager").apply { isAccessible = true }
+            f.get(tab)
+        }.recoverCatching { tab.javaClass.getField("mViewPager").get(tab) }.getOrNull()
+    } as? View
         pager?.let { p ->
             val lp = p.layoutParams
             if (lp is ViewGroup.MarginLayoutParams) {
@@ -164,7 +167,7 @@ object SkinLauncher {
 
         // 入场动画
         applyMenuDrop()
-        currentIdx = runCatching { XposedHelpers.callMethod(act, "getCurrentTabIndex") as? Int }.getOrNull() ?: 0
+        currentIdx = runCatching { act.javaClass.getMethod("getCurrentTabIndex").invoke(act) as? Int }.getOrNull() ?: 0
         refreshHeader(currentIdx)
         log("skin built")
     }
@@ -515,8 +518,8 @@ object SkinLauncher {
                     .start()
             }.start()
         runCatching {
-            val mainTab = XposedHelpers.callMethod(activity, "n8")
-            XposedHelpers.callMethod(mainTab, "a", index)
+            val mainTab = activity.javaClass.getMethod("n8").invoke(activity)
+            mainTab.javaClass.getMethod("a", Int::class.javaPrimitiveType).invoke(mainTab, index)
         }.onFailure { log("switchTab fail: ${it.message}") }
     }
 

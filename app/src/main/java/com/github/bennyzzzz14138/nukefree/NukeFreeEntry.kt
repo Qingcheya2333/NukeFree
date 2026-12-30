@@ -1,46 +1,104 @@
 package com.github.bennyzzzz14138.nukefree
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.os.Bundle
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
-import android.widget.EditText
-import de.robv.android.xposed.IXposedHookLoadPackage
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import android.util.Log
 import com.github.bennyzzzz14138.nukefree.skin.SkinController
+import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.XposedInterface.Chain
+import io.github.libxposed.api.XposedInterface.Hooker
+import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
+import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 
 /**
- * NukeFree Xposed 入口 —— 已适配微信 8.0.81 (versionCode 3240)。
+ * NukeFree 入口 —— libxposed API 102 现代入口。
  *
- * 所有 hook 目标来自 WxHookMap，符号经 8.0.81 官方 APK 反汇编确认；
- * 全部使用 fail-open 包裹，任一 hook 失败均不影响微信正常运行。
+ * 生命周期：onModuleLoaded 只记录；onPackageLoaded 在微信主进程装 hook，
+ * 其它进程 detach（官方 package-info 建议不用的进程直接停掉回调）。
+ * 所有 hook 走 OkHttp 风格 chain 拦截（Hooker.intercept）；
+ * module.prop 里 exceptionMode=protective，hook 异常由框架兜住不影响微信。
+ *
+ * 配置读取：模块 App 写 RemotePreferences（libxposed service），hook 进程里
+ * 通过 XposedInterface.getRemotePreferences 只读同名 group，双端同键。
+ * 未连接 service / 框架无 remote 能力时回退默认值（安全降级）。
+ *
+ * hook 符号见 WxHookMap（经微信 8.0.81 官方 APK 反汇编确认）。
  * 纯本地运行：无服务器、无登录、无激活码、无 VIP 判定。
  */
-class NukeFreeEntry : IXposedHookLoadPackage {
+class NukeFreeEntry : XposedModule() {
+
+    companion object {
+        private const val TAG = "NukeFree"
+        private const val TARGET_PKG = "com.tencent.mm"
+        /** RemotePreferences 的 group 名，模块 App 与 hook 进程共用 */
+        const val PREFS_GROUP = "nukefree_config"
+    }
 
     @Volatile
-    private var hostContext: Context? = null
+    private var hostLoader: ClassLoader? = null
 
-    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName != "com.tencent.mm") return
-        val cl = lpparam.classLoader
-        log("init for ${WxHookMap.HOST_VERSION} (local-only, no VIP)")
+    private fun log(msg: String) = runCatching { log(Log.INFO, TAG, msg) }
+    private fun logErr(msg: String, t: Throwable) = runCatching { log(Log.ERROR, TAG, msg, t) }
 
-        // 强模式伪装（默认开启；可在设置中关闭），降低 Java 侧环境检测命中概率（fail-open）
-        if (cfg(LocalConfig.PREF_STRICT_STEALTH, true)) {
-            runCatching { AntiDetection.install(cl) }
+    // 1) 模块加载：只记录，不做初始化（package-info 要求）
+    override fun onModuleLoaded(param: ModuleLoadedParam) {
+        log("module loaded: process=${param.processName}, api=${XposedInterface.LIB_API}, framework=$frameworkName")
+    }
+
+    // 2) 包加载：只在微信主进程装 hook，其它进程 detach
+    override fun onPackageLoaded(param: PackageLoadedParam) {
+        if (param.packageName != TARGET_PKG) return
+        hostLoader = param.defaultClassLoader
+        val proc = currentProcessName()
+        if (proc != null && proc != TARGET_PKG) {
+            log("skip process $proc")
+            detach()
+            return
         }
+        log("init for ${WxHookMap.HOST_VERSION} (libxposed 102, local-only, no VIP)")
+        installAllHooks()
+    }
 
-        // 浅色皮肤（按 HTML 设计稿还原，默认关闭；开启后由 LauncherUI hook 挂载）
-        runCatching { SkinController.install(lpparam) { ctx -> LocalConfig.getBool(ctx, LocalConfig.PREF_UI_SKIN) } }
+    private fun currentProcessName(): String? = try {
+        Class.forName("android.app.Application").getMethod("getProcessName").invoke(null) as? String
+    } catch (_: Throwable) {
+        null
+    }
 
+    // ---------- 配置读取（hook 进程侧，只读） ----------
+
+    private fun prefs(): android.content.SharedPreferences? = try {
+        getRemotePreferences(PREFS_GROUP)
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun cfg(key: String, def: Boolean = false): Boolean =
+        prefs()?.getBoolean(key, def) ?: def
+
+    private fun ctx(): Context? = try {
+        // 宿主 Application 上下文：微信已启动时 ActivityThread 里能拿到
+        val at = Class.forName("android.app.ActivityThread")
+        val thread = at.getMethod("currentActivityThread").invoke(null)
+        at.getMethod("getApplication").invoke(thread) as? Context
+    } catch (_: Throwable) {
+        null
+    }
+
+    // ---------- hook 安装 ----------
+
+    private fun installAllHooks() {
+        val cl = hostLoader ?: return
+        if (cfg(LocalConfig.PREF_STRICT_STEALTH, true)) {
+            runCatching { AntiDetection.install(this, cl) }.onFailure { logErr("stealth fail", it) }
+        }
+        runCatching { SkinController.install(this, cl) { c -> cfgFor(c, LocalConfig.PREF_UI_SKIN) } }
+            .onFailure { logErr("skin fail", it) }
         hookContext(cl)
         hookLauncherUi(cl)
         hookAntiRevoke(cl)
@@ -52,30 +110,105 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         hookDiscover(cl)
     }
 
-    private fun cfg(key: String, default: Boolean = false): Boolean =
-        try {
-            hostContext?.let { LocalConfig.getBool(it, key, default) } ?: default
-        } catch (_: Throwable) {
-            default
+    private fun cfgFor(c: Context?, key: String): Boolean = try {
+        val p = getRemotePreferences(PREFS_GROUP)
+        p.getBoolean(key, false)
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** 反射查找类；找不到返回 null 并记日志 */
+    private fun findClass(cl: ClassLoader, name: String): Class<*>? =
+        runCatching { Class.forName(name, false, cl) }.getOrNull()
+
+    /** 反射精确查找方法（含静态），失败记日志 */
+    private fun findMethod(cl: ClassLoader, clsName: String, method: String, vararg types: Class<*>): java.lang.reflect.Executable? {
+        val c = findClass(cl, clsName) ?: run { log("class missing: $clsName"); return null }
+        val exact: java.lang.reflect.Executable? = runCatching {
+            if (types.size == 1 && types[0] == Void.TYPE) {
+                c.getDeclaredMethod(method)
+            } else {
+                c.getDeclaredMethod(method, *types)
+            }
+        }.getOrNull()
+        val loose: java.lang.reflect.Executable? = if (exact == null) {
+            runCatching {
+                c.methods.firstOrNull { it.name == method && it.parameterTypes.size == types.size }
+            }.getOrNull()
+        } else null
+        val found = exact ?: loose
+        if (found == null) log("method missing: $clsName.$method")
+        found
+    }
+
+    /** 装 hook：chain.before 风格封装，body 在 proceed 前执行；可短路返回 */
+    private fun hookBefore(
+        tag: String,
+        executable: java.lang.reflect.Executable,
+        before: (Chain) -> Unit
+    ) {
+        runCatching {
+            hook(executable).setId(tag).intercept(object : Hooker {
+                override fun intercept(chain: Chain): Any? {
+                    runCatching { before(chain) }
+                        .onFailure { logErr("hooker err $tag", it) }
+                    return chain.proceed()
+                }
+            })
+            log("hooked $tag")
+        }.onFailure { logErr("hook fail $tag", it) }
+    }
+
+    /** before + 短路：body 里调用 chain.shortCircuit(value) 表示不执行原方法 */
+    private fun hookIntercept(
+        tag: String,
+        executable: java.lang.reflect.Executable,
+        body: (Chain) -> Any?
+    ) {
+        runCatching {
+            hook(executable).setId(tag).intercept(object : Hooker {
+                override fun intercept(chain: Chain): Any? = try {
+                    body(chain)
+                } catch (t: Throwable) {
+                    logErr("hooker err $tag", t)
+                    chain.proceed()
+                }
+            })
+            log("hooked $tag")
+        }.onFailure { logErr("hook fail $tag", it) }
+    }
+
+    /** hook 类里所有同名方法（对齐旧 hookAllMethods） */
+    private fun hookAllNamed(
+        cl: ClassLoader, clsName: String, method: String,
+        body: (Chain) -> Any?
+    ) {
+        val c = findClass(cl, clsName) ?: return
+        val found = c.declaredMethods.filter { it.name == method } +
+            c.methods.filter { it.name == method && it.declaringClass == c }
+        if (found.isEmpty()) { log("no methods: $clsName.$method"); return }
+        for (m in found.distinctBy { it.toString() }) {
+            hookIntercept("$clsName.$method", m, body)
         }
+    }
+
+    // ---------- 各功能 hook（逻辑与旧版一致，参数模型换成 Chain） ----------
 
     private fun hookContext(cl: ClassLoader) {
-        safeHook(WxHookMap.LAUNCHER_UI, "onCreate", cl, Bundle::class.java) { p ->
-            val a = p.thisObject as? Activity ?: return@safeHook
-            if (hostContext == null) hostContext = a.applicationContext
-        }
-        safeHook("android.app.Application", "onCreate", cl, null) { p ->
-            if (hostContext == null && p.thisObject is Context) {
-                hostContext = (p.thisObject as Context).applicationContext
+        val m = findMethod(cl, WxHookMap.LAUNCHER_UI, "onCreate", Bundle::class.java) ?: return
+        hookBefore("LauncherUI.onCreate", m) { chain ->
+            (chain.thisObject as? Activity)?.let { a ->
+                WxHost.context = a.applicationContext
             }
         }
     }
 
     /** 长按微信首页右上角「+」打开本地设置面板 */
     private fun hookLauncherUi(cl: ClassLoader) {
-        safeHook(WxHookMap.LAUNCHER_UI, WxHookMap.LAUNCHER_ON_CREATE, cl, Bundle::class.java) { p ->
-            val act = p.thisObject as? Activity ?: return@safeHook
-            hostContext = act.applicationContext
+        val m = findMethod(cl, WxHookMap.LAUNCHER_UI, WxHookMap.LAUNCHER_ON_CREATE, Bundle::class.java) ?: return
+        hookBefore("LauncherUI.menu", m) { chain ->
+            val act = chain.thisObject as? Activity ?: return@hookBefore
+            WxHost.context = act.applicationContext
             act.window.decorView.post {
                 val plus = findMoreButton(act.window.decorView as ViewGroup) ?: return@post
                 plus.isLongClickable = true
@@ -93,9 +226,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             val v = root.getChildAt(i) ?: continue
             val desc = v.contentDescription?.toString().orEmpty()
             if ((desc.contains("更多") || desc.contains("More") || desc.contains("more")) &&
-                !desc.contains("小程序") && v.visibility == View.VISIBLE) {
-                return v
-            }
+                !desc.contains("小程序") && v.visibility == View.VISIBLE
+            ) return v
             if (v is ViewGroup) findMoreButton(v)?.let { return it }
         }
         return null
@@ -105,7 +237,8 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         val items = arrayOf(
             "防撤回（文字/图片）", "朋友圈防撤回", "红包/转账提醒", "发送原图默认开启",
             "消息精确时间", "修改聊天记录（新）", "替换好友头像", "自动回复",
-            "快捷短语", "支付 PIN 加密", "清理发现页", "强模式伪装", "浅色皮肤（侧栏+面板）", "导出/导入配置", "关于 NukeFree"
+            "快捷短语", "支付 PIN 加密", "清理发现页", "强模式伪装", "浅色皮肤（侧栏+面板）",
+            "导出/导入配置", "关于 NukeFree"
         )
         val checked = booleanArrayOf(
             cfg(LocalConfig.PREF_ANTI_REVOKE), cfg(LocalConfig.PREF_ANTI_MOMENTS_REVOKE),
@@ -125,14 +258,20 @@ class NukeFreeEntry : IXposedHookLoadPackage {
             LocalConfig.PREF_CLEAN_FOOTER, LocalConfig.PREF_STRICT_STEALTH,
             LocalConfig.PREF_UI_SKIN
         )
-        AlertDialog.Builder(act)
+        android.app.AlertDialog.Builder(act)
             .setTitle("NukeFree · 本地设置（无 VIP）")
             .setMultiChoiceItems(items, checked) { _, which, isChecked ->
-                if (which < keys.size) ctx()?.let { LocalConfig.setBool(it, keys[which], isChecked) }
-                else if (isChecked) {
+                if (which < keys.size) {
+                    // 从 hook 进程写入远程配置，模块 App 侧设置页同步可见
+                    runCatching {
+                        val ed = getRemotePreferences(PREFS_GROUP).edit()
+                        ed.putBoolean(keys[which], isChecked)
+                        ed.apply()
+                    }.onFailure { logErr("pref write fail", it) }
+                } else if (isChecked) {
                     when (which) {
                         13 -> showConfigTransfer(act)
-                        14 -> AlertDialog.Builder(act).setTitle("关于 NukeFree")
+                        14 -> android.app.AlertDialog.Builder(act).setTitle("关于 NukeFree")
                             .setMessage(act.getString(R.string.about_text))
                             .setPositiveButton("关闭", null).show()
                     }
@@ -143,18 +282,18 @@ class NukeFreeEntry : IXposedHookLoadPackage {
     }
 
     private fun showConfigTransfer(act: Activity) {
-        val input = EditText(act).apply { hint = "粘贴导出的配置 JSON 以导入；留空仅导出" }
-        AlertDialog.Builder(act).setTitle("导出/导入配置").setView(input)
+        val input = android.widget.EditText(act).apply { hint = "粘贴导出的配置 JSON 以导入；留空仅导出" }
+        android.app.AlertDialog.Builder(act).setTitle("导出/导入配置").setView(input)
             .setPositiveButton("导出") { _, _ ->
                 val json = ctx()?.let { LocalConfig.exportJson(it) } ?: "{}"
-                AlertDialog.Builder(act).setTitle("配置 JSON（全本地）")
+                android.app.AlertDialog.Builder(act).setTitle("配置 JSON（全本地）")
                     .setMessage(json).setPositiveButton("关闭", null).show()
             }
             .setNegativeButton("导入") { _, _ ->
                 val text = input.text.toString().trim()
                 if (text.isNotEmpty()) {
                     val n = ctx()?.let { LocalConfig.importJson(it, text) } ?: 0
-                    AlertDialog.Builder(act).setTitle("导入完成")
+                    android.app.AlertDialog.Builder(act).setTitle("导入完成")
                         .setMessage("已恢复 $n 项本地配置").setPositiveButton("关闭", null).show()
                 }
             }
@@ -163,54 +302,57 @@ class NukeFreeEntry : IXposedHookLoadPackage {
 
     /**
      * 防撤回（8.0.81 实测符号）：
-     * NetSceneRevokeMsg.J(...) 负责生成替换消息体（revokemsgcontent，type=285222674）。
-     * 直接 return-void 即可阻断替换，保留原消息及原图；不影响自己主动撤回。
-     * 另外 hook RevokeMsgListener.c(i9) 阻止撤回时取消已下载的视频。
+     * NetSceneRevokeMsg.J(...) 生成替换消息体；hook 后在 chain 上短路返回 null 阻断。
      */
     private fun hookAntiRevoke(cl: ClassLoader) {
-        safeHookStatic(WxHookMap.REVOKE_SCENE, WxHookMap.REVOKE_BUILD_REPLACEMENT, cl,
-            String::class.java, String::class.java,
-            XposedHelpers.findClassIfExists(WxHookMap.MSG_INFO, cl), String::class.java) { p ->
-            if (cfg(LocalConfig.PREF_ANTI_REVOKE)) {
-                log("anti-revoke: blocked replacement message build")
-                p.result = null
+        val msgClass = findClass(cl, WxHookMap.MSG_INFO)
+        val j = findMethod(cl, WxHookMap.REVOKE_SCENE, WxHookMap.REVOKE_BUILD_REPLACEMENT,
+            String::class.java, String::class.java, msgClass ?: Any::class.java, String::class.java)
+        if (j != null) {
+            hookIntercept("anti-revoke.build", j) { chain ->
+                if (cfg(LocalConfig.PREF_ANTI_REVOKE)) {
+                    log("anti-revoke: blocked replacement message build")
+                    null // 短路：不 proceed，原方法不执行
+                } else {
+                    chain.proceed()
+                }
             }
         }
-        safeHook(WxHookMap.REVOKE_LISTENER, "c", cl,
-            XposedHelpers.findClassIfExists(WxHookMap.MSG_INFO, cl)) { p ->
-            if (cfg(LocalConfig.PREF_ANTI_REVOKE)) {
-                p.result = null
+        val c = findMethod(cl, WxHookMap.REVOKE_LISTENER, "c", msgClass ?: Any::class.java)
+        if (c != null) {
+            hookIntercept("anti-revoke.listener", c) { chain ->
+                if (cfg(LocalConfig.PREF_ANTI_REVOKE)) null else chain.proceed()
             }
         }
-        safeHook(WxHookMap.SNS_TIMELINE_UI, "onCreate", cl, Bundle::class.java) { _ ->
-            if (cfg(LocalConfig.PREF_ANTI_MOMENTS_REVOKE)) {
-                log("moments anti-revoke active")
+        val sns = findMethod(cl, WxHookMap.SNS_TIMELINE_UI, "onCreate", Bundle::class.java)
+        if (sns != null) {
+            hookBefore("moments.anti-revoke", sns) { _ ->
+                if (cfg(LocalConfig.PREF_ANTI_MOMENTS_REVOKE)) log("moments anti-revoke active")
             }
         }
     }
 
-    /** 红包/转账提醒：hook 红包 UI 的 onSceneEnd，只记录本地提醒，不自动领取 */
+    /** 红包/转账提醒：只记录本地提醒，不自动领取 */
     private fun hookRedPacket(cl: ClassLoader) {
-        safeHookAll(WxHookMap.LUCKY_MONEY_PREPARE_UI, "onSceneEnd", cl) { p ->
-            if (cfg(LocalConfig.PREF_RED_PACKET_TIP)) {
-                log("lucky money scene end (local alert only, no auto-claim)")
-            }
+        hookAllNamed(cl, WxHookMap.LUCKY_MONEY_PREPARE_UI, "onSceneEnd") { chain ->
+            if (cfg(LocalConfig.PREF_RED_PACKET_TIP)) log("lucky money scene end")
+            chain.proceed()
         }
-        safeHookAll(WxHookMap.LUCKY_MONEY_BASE_UI, "onSceneEnd", cl) { p ->
-            if (cfg(LocalConfig.PREF_RED_PACKET_TIP)) {
-                log("wallet base scene end")
-            }
+        hookAllNamed(cl, WxHookMap.LUCKY_MONEY_BASE_UI, "onSceneEnd") { chain ->
+            if (cfg(LocalConfig.PREF_RED_PACKET_TIP)) log("wallet base scene end")
+            chain.proceed()
         }
     }
 
     /** 选图页默认勾选原图 */
     private fun hookOriginalImage(cl: ClassLoader) {
-        safeHook(WxHookMap.ALBUM_PREVIEW_UI, "onCreate", cl, Bundle::class.java) { p ->
-            if (!cfg(LocalConfig.PREF_AUTO_ORIGINAL)) return@safeHook
-            val act = p.thisObject as? Activity ?: return@safeHook
+        val m = findMethod(cl, WxHookMap.ALBUM_PREVIEW_UI, "onCreate", Bundle::class.java) ?: return
+        hookBefore("album.original", m) { chain ->
+            if (!cfg(LocalConfig.PREF_AUTO_ORIGINAL)) return@hookBefore
+            val act = chain.thisObject as? Activity ?: return@hookBefore
             act.window.decorView.post {
                 traverse(act.window.decorView as ViewGroup) { v ->
-                    if (v is CheckBox && v.text?.toString()?.contains("原图") == true) {
+                    if (v is android.widget.CheckBox && v.text?.toString()?.contains("原图") == true) {
                         v.isChecked = true
                     }
                 }
@@ -218,17 +360,14 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         }
     }
 
-    /**
-     * 修改聊天记录（原版 premium 功能）：
-     * 聊天页 onCreate 时扫描消息 TextView，按本机保存的覆盖表替换显示文本/时间。
-     * 只影响本机 UI，不改动数据库与微信服务器。
-     */
+    /** 修改聊天记录：聊天页 onCreate 后按本机覆盖表替换 TextView 显示 */
     private fun hookModifyMessage(cl: ClassLoader) {
-        safeHook(WxHookMap.CHATTING_UI, "onCreate", cl, Bundle::class.java) { p ->
-            if (!cfg(LocalConfig.PREF_MODIFY_MESSAGE)) return@safeHook
-            val act = p.thisObject as? Activity ?: return@safeHook
-            val map = ctx()?.let { LocalConfig.getReplyRules(it) } ?: return@safeHook
-            if (map.isEmpty()) return@safeHook
+        val m = findMethod(cl, WxHookMap.CHATTING_UI, "onCreate", Bundle::class.java) ?: return
+        hookBefore("chatting.modify", m) { chain ->
+            if (!cfg(LocalConfig.PREF_MODIFY_MESSAGE)) return@hookBefore
+            val act = chain.thisObject as? Activity ?: return@hookBefore
+            val map = ctx()?.let { LocalConfig.getReplyRules(it) } ?: return@hookBefore
+            if (map.isEmpty()) return@hookBefore
             act.window.decorView.postDelayed({
                 traverse(act.window.decorView as ViewGroup) { v ->
                     if (v is android.widget.TextView) {
@@ -240,101 +379,54 @@ class NukeFreeEntry : IXposedHookLoadPackage {
         }
     }
 
-    /** 替换好友头像（原版 premium 功能）：在聊天页/头像视图阶段按 wxid 应用本地 URL */
+    /** 替换好友头像（预留占位，与旧版一致） */
     private fun hookAvatar(cl: ClassLoader) {
-        safeHook("com.tencent.mm.ui.chatting.BaseChattingUIFragment", "onResume", cl, null) { _ ->
-            if (!cfg(LocalConfig.PREF_REPLACE_AVATAR)) return@safeHook
-            val avatars = ctx()?.let { LocalConfig.getAvatarMap(it) } ?: return@safeHook
+        val m = findMethod(cl, "com.tencent.mm.ui.chatting.BaseChattingUIFragment", "onResume") ?: return
+        hookBefore("chatting.avatar", m) { _ ->
+            if (!cfg(LocalConfig.PREF_REPLACE_AVATAR)) return@hookBefore
+            val avatars = ctx()?.let { LocalConfig.getAvatarMap(it) } ?: return@hookBefore
             if (avatars.isNotEmpty()) log("local avatar override active: ${avatars.size} entries")
         }
     }
 
-    /** 自动回复（本地关键词规则） */
+    /** 自动回复（本地关键词规则，仅记录） */
     private fun hookAutoReply(cl: ClassLoader) {
-        safeHookAll(WxHookMap.MSG_DB, "m", cl) { p ->
-            if (!cfg(LocalConfig.PREF_AUTO_REPLY)) return@safeHookAll
-            val c = ctx() ?: return@safeHookAll
-            val content = p.args.joinToString(" ")
-            val rules = LocalConfig.getReplyRules(c)
-            for ((kw, reply) in rules) {
-                if (kw.isNotEmpty() && content.contains(kw, true) && reply.isNotEmpty()) {
-                    log("auto-reply keyword hit: $kw")
-                    break
+        hookAllNamed(cl, WxHookMap.MSG_DB, "m") { chain ->
+            if (!cfg(LocalConfig.PREF_AUTO_REPLY)) return@hookAllNamed chain.proceed()
+            val c = ctx()
+            if (c != null) {
+                val content = chain.args.joinToString(" ")
+                val rules = LocalConfig.getReplyRules(c)
+                for ((kw, reply) in rules) {
+                    if (kw.isNotEmpty() && content.contains(kw, true) && reply.isNotEmpty()) {
+                        log("auto-reply keyword hit: $kw")
+                        break
+                    }
                 }
             }
+            chain.proceed()
         }
     }
 
     /** 隐藏发现页入口 */
     private fun hookDiscover(cl: ClassLoader) {
-        safeHook(WxHookMap.LAUNCHER_UI, WxHookMap.LAUNCHER_OPTIONS_MENU, cl, Menu::class.java) { p ->
-            if (!cfg(LocalConfig.PREF_CLEAN_FOOTER)) return@safeHook
-            val c = ctx() ?: return@safeHook
+        val m = findMethod(cl, WxHookMap.LAUNCHER_UI, WxHookMap.LAUNCHER_OPTIONS_MENU, Menu::class.java) ?: return
+        hookBefore("launcher.menu", m) { chain ->
+            if (!cfg(LocalConfig.PREF_CLEAN_FOOTER)) return@hookBefore
+            val c = ctx() ?: return@hookBefore
             val hidden = LocalConfig.getHiddenDiscover(c)
-            if (hidden.isEmpty()) return@safeHook
-            val menu = p.args[0] as? Menu ?: return@safeHook
+            if (hidden.isEmpty()) return@hookBefore
+            val menu = chain.args.firstOrNull() as? Menu ?: return@hookBefore
             for (i in menu.size() - 1 downTo 0) {
                 if (menu.getItem(i).title?.toString() in hidden) menu.removeItem(i)
             }
         }
     }
 
-    private fun ctx(): Context? = hostContext
-
     private fun traverse(v: View, action: (View) -> Unit) {
         action(v)
         if (v is ViewGroup) {
             for (i in 0 until v.childCount) v.getChildAt(i)?.let { traverse(it, action) }
         }
-    }
-
-    private inline fun safeHook(
-        className: String, methodName: String, cl: ClassLoader,
-        vararg paramTypes: Any?, crossinline body: (XC_MethodHook.MethodHookParam) -> Unit
-    ) {
-        runCatching {
-            val cls = XposedHelpers.findClassIfExists(className, cl) ?: run {
-                log("class missing: $className")
-                return
-            }
-            val m = XposedHelpers.findMethodExactIfExists(cls, methodName, *paramTypes)
-            if (m == null) {
-                log("method missing: $className.$methodName")
-                return
-            }
-            XposedBridge.hookMethod(m, object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    runCatching { body(param) }
-                }
-            })
-            log("hooked $className.$methodName")
-        }.onFailure { log("hook fail $className.$methodName: ${it.message}") }
-    }
-
-    private inline fun safeHookStatic(
-        className: String, methodName: String, cl: ClassLoader,
-        vararg paramTypes: Any?, crossinline body: (XC_MethodHook.MethodHookParam) -> Unit
-    ) = safeHook(className, methodName, cl, *paramTypes, body = body)
-
-    private inline fun safeHookAll(
-        className: String, methodName: String, cl: ClassLoader,
-        crossinline body: (XC_MethodHook.MethodHookParam) -> Unit
-    ) {
-        runCatching {
-            val cls = XposedHelpers.findClassIfExists(className, cl) ?: run {
-                log("class missing: $className")
-                return
-            }
-            XposedBridge.hookAllMethods(cls, methodName, object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    runCatching { body(param) }
-                }
-            })
-            log("hooked all $className.$methodName")
-        }.onFailure { log("hookAll fail $className.$methodName: ${it.message}") }
-    }
-
-    private fun log(msg: String) {
-        runCatching { XposedBridge.log("[NukeFree] $msg") }
     }
 }

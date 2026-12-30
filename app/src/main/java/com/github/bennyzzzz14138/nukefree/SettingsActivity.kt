@@ -41,7 +41,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val selfActive = try {
-            classLoader.loadClass("de.robv.android.xposed.XposedBridge")
+            classLoader.loadClass("io.github.libxposed.api.XposedModule")
             true
         } catch (_: Throwable) {
             false
