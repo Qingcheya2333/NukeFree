@@ -123,22 +123,28 @@ class NukeFreeEntry : XposedModule() {
 
     /** 反射精确查找方法（含静态），失败记日志 */
     private fun findMethod(cl: ClassLoader, clsName: String, method: String, vararg types: Class<*>): java.lang.reflect.Executable? {
-        val c = findClass(cl, clsName) ?: run { log("class missing: $clsName"); return null }
-        val exact: java.lang.reflect.Executable? = runCatching {
+        val c = findClass(cl, clsName)
+        if (c == null) {
+            log("class missing: $clsName")
+            return null
+        }
+        val exact: java.lang.reflect.Executable? = try {
             if (types.size == 1 && types[0] == Void.TYPE) {
                 c.getDeclaredMethod(method)
             } else {
                 c.getDeclaredMethod(method, *types)
-            } as java.lang.reflect.Executable
-        }.getOrNull()
-        val loose: java.lang.reflect.Executable? = if (exact == null) {
-            runCatching {
-                c.methods.firstOrNull { it.name == method && it.parameterTypes.size == types.size }
-            }.getOrNull()
-        } else null
-        val found = exact ?: loose
-        if (found == null) log("method missing: $clsName.$method")
-        found
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (exact != null) return exact
+        val loose: java.lang.reflect.Executable? = try {
+            c.methods.firstOrNull { it.name == method && it.parameterTypes.size == types.size }
+        } catch (_: Throwable) {
+            null
+        }
+        if (loose == null) log("method missing: $clsName.$method")
+        return loose
     }
 
     /** 装 hook：chain.before 风格封装，body 在 proceed 前执行；可短路返回 */
