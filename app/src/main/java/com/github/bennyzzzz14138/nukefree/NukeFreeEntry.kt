@@ -129,7 +129,7 @@ class NukeFreeEntry : XposedModule() {
                 c.getDeclaredMethod(method)
             } else {
                 c.getDeclaredMethod(method, *types)
-            }
+            } as java.lang.reflect.Executable
         }.getOrNull()
         val loose: java.lang.reflect.Executable? = if (exact == null) {
             runCatching {
