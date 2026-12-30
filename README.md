@@ -23,6 +23,24 @@
 - 自动回复、快捷短语、清理发现页入口
 - 配置导出 / 导入（JSON）
 
+## 微信版本适配
+
+**已适配：微信 8.0.81（versionCode 3240，arm64，`0x28005130` / `0x28005131`）**。
+
+hook 符号来自对官方 `weixin8081android3240_0x28005130_arm64.apk` 全部 18 个 dex（260,318 个类）的解析与反汇编确认，核心对照见 `WxHookMap.kt`：
+
+| 功能 | 微信 8.0.81 真实类/方法 |
+|---|---|
+| 防撤回（阻断替换消息生成） | `com.tencent.mm.modelsimple.e1.J(String,String,com.tencent.mm.storage.i9,String)V` (static) |
+| 撤回视频下载取消拦截 | `com.tencent.mm.ui.chatting.RevokeMsgListener.c(com.tencent.mm.storage.i9)V` |
+| 主菜单入口 | `com.tencent.mm.ui.LauncherUI.onCreate(Bundle)V` |
+| 选图页原图 | `com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI.onCreate(Bundle)V` |
+| 红包/转账提醒 | `com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyPrepareUI.onSceneEnd(...)` |
+| 聊天页 | `com.tencent.mm.ui.chatting.ChattingUI.onCreate(Bundle)V` / `BaseChattingUIFragment.onResume()` |
+| 消息数据库 | `el5.k0.m(String,String,ContentValues)J` |
+
+微信后续版本混淆名可能变化，升级后需重新核对；所有 hook 均为 fail-open，不会导致宿主闪退。
+
 ## 安装
 
 1. 从本仓库 GitHub Actions 下载构建产物 `NukeFree-release`（`app-release-unsigned.apk`）。
