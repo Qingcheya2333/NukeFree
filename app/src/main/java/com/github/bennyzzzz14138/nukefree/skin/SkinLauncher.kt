@@ -560,22 +560,15 @@ object SkinLauncher {
     fun replaceConversationRow(chain: Any, position: Int): android.view.View? {
         val ch = chain as io.github.libxposed.api.XposedInterface.Chain
         val model = ch.args.getOrNull(0)
-        val username = runCatching {
-            val cl = model.javaClass.getMethod("e1")
-            cl.invoke(model) as? String
-        }.getOrNull() ?: return null
-        val digest = runCatching {
-            model.javaClass.getMethod("y0").invoke(model) as? String
-        }.getOrNull() ?: ""
-        val unread = runCatching {
-            model.javaClass.getMethod("Y0").invoke(model) as? Int
-        }.getOrNull() ?: 0
-        val convTime = runCatching {
-            model.javaClass.getMethod("w0").invoke(model) as? Long
-        }.getOrNull() ?: 0L
-        val flag = runCatching {
-            model.javaClass.getMethod("F0").invoke(model) as? Long
-        }.getOrNull() ?: 0L
+        val m = model ?: return null
+        fun call(name: String): Any? = runCatching {
+            m.javaClass.methods.firstOrNull { it.name == name }?.invoke(m)
+        }.getOrNull()
+        val username = call("e1") as? String ?: return null
+        val digest = call("y0") as? String ?: ""
+        val unread = (call("Y0") as? Number)?.toInt() ?: 0
+        val convTime = (call("w0") as? Number)?.toLong() ?: 0L
+        val flag = (call("F0") as? Number)?.toLong() ?: 0L
         val isGroup = username.endsWith("@chatroom")
         val muted = (flag and 0x40L) != 0L // 常见静默位
         val name = displayName(username)
