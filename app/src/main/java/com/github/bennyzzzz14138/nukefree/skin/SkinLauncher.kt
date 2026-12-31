@@ -65,7 +65,18 @@ object SkinLauncher {
         if (lastDecor?.get() === d) return
         lastDecor = WeakReference(d)
         activityRef = WeakReference(act)
-        d.post { runCatching { build(act, d) }.onFailure { log("build fail: ${it.message}") } }
+        // 轮询等 MainTabUI.doOnCreate 建 ViewPager 后再加边距/圆角
+        var attempt = 0
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val task = object : Runnable {
+            override fun run() {
+                attempt++
+                val ok = runCatching { build(act, d) }.getOrDefault(false)
+                if (ok) { log("skin built after $attempt attempts"); return }
+                if (attempt < 30) h.postDelayed(this, 500)
+            }
+        }
+        h.postDelayed(task, 800)
     }
 
     /**
@@ -79,7 +90,13 @@ object SkinLauncher {
 
     // ---------------- 构建主界面 ----------------
 
-    private fun build(act: Activity, d: ViewGroup) {
+    private fun build(act: Activity, d: ViewGroup): Boolean {
+        val pagerReady = runCatching {
+            val mainTab = act.javaClass.getMethod("n8").invoke(act)
+            val f = mainTab.javaClass.getDeclaredField("mViewPager").apply { isAccessible = true }
+            f.get(mainTab) != null
+        }.getOrDefault(false)
+        if (!pagerReady) return false
         activity = act
         decor = d
         val ctx = act
@@ -132,7 +149,21 @@ object SkinLauncher {
         }
         decor.addView(statusBg, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, statusBar + dp(ctx, 6f)))
 
-        // 侧栏
+        // 面板标题区（先加，侧栏最后加保证在最顶层）
+        header = FrameLayout(ctx).apply {
+            background = topRounded(ctx, SkinTokens.LAYER, SkinTokens.PANEL_RADIUS)
+        }
+        decor.addView(header, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, headerHeight
+        ).apply {
+            leftMargin = panelLeft
+            rightMargin = dp(ctx, 10f)
+            topMargin = panelTop
+            gravity = Gravity.TOP or Gravity.START
+        })
+        buildHeader(ctx)
+
+        // 侧栏（最后 add，位于最顶层）
         rail = FrameLayout(ctx).apply {
             background = SkinDrawables.panelCard(ctx, SkinTokens.RAIL, SkinTokens.RAIL_RADIUS, SkinTokens.withAlpha(Color.BLACK, 0.06f))
             clipToOutline = true
@@ -151,25 +182,12 @@ object SkinLauncher {
         buildNav(ctx)
         buildMeCard(ctx)
 
-        // 面板标题区
-        header = FrameLayout(ctx).apply {
-            background = topRounded(ctx, SkinTokens.LAYER, SkinTokens.PANEL_RADIUS)
-        }
-        decor.addView(header, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, headerHeight
-        ).apply {
-            leftMargin = panelLeft
-            rightMargin = dp(ctx, 10f)
-            topMargin = panelTop
-            gravity = Gravity.TOP or Gravity.START
-        })
-        buildHeader(ctx)
-
         // 入场动画
         applyMenuDrop()
         currentIdx = runCatching { act.javaClass.getMethod("getCurrentTabIndex").invoke(act) as? Int }.getOrNull() ?: 0
         refreshHeader(currentIdx)
         log("skin built")
+        return true
     }
 
     private fun buildRailTop(ctx: Context) {
