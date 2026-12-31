@@ -78,6 +78,8 @@ class NukeFreeEntry : XposedModule() {
         null
     }
 
+    private fun hookPrefs(): android.content.SharedPreferences? = prefs()
+
     private fun cfg(key: String, def: Boolean = false): Boolean =
         prefs()?.getBoolean(key, def) ?: def
 
@@ -378,7 +380,7 @@ class NukeFreeEntry : XposedModule() {
         hookBefore("chatting.modify", m) { chain ->
             if (!cfg(LocalConfig.PREF_MODIFY_MESSAGE)) return@hookBefore
             val act = chain.thisObject as? Activity ?: return@hookBefore
-            val map = ctx()?.let { LocalConfig.getReplyRules(it) } ?: return@hookBefore
+            val map = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_REPLIES)) } ?: emptyMap()
             if (map.isEmpty()) return@hookBefore
             act.window.decorView.postDelayed({
                 traverse(act.window.decorView as ViewGroup) { v ->
@@ -396,7 +398,7 @@ class NukeFreeEntry : XposedModule() {
         val m = findMethod(cl, "com.tencent.mm.ui.chatting.BaseChattingUIFragment", "onResume") ?: return
         hookBefore("chatting.avatar", m) { _ ->
             if (!cfg(LocalConfig.PREF_REPLACE_AVATAR)) return@hookBefore
-            val avatars = ctx()?.let { LocalConfig.getAvatarMap(it) } ?: return@hookBefore
+            val avatars = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_AVATARS)) } ?: emptyMap()
             if (avatars.isNotEmpty()) log("local avatar override active: ${avatars.size} entries")
         }
     }
@@ -408,7 +410,7 @@ class NukeFreeEntry : XposedModule() {
             val c = ctx()
             if (c != null) {
                 val content = chain.args.joinToString(" ")
-                val rules = LocalConfig.getReplyRules(c)
+                val rules = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_REPLIES)) } ?: emptyMap()
                 for ((kw, reply) in rules) {
                     if (kw.isNotEmpty() && content.contains(kw, true) && reply.isNotEmpty()) {
                         log("auto-reply keyword hit: $kw")
@@ -426,7 +428,7 @@ class NukeFreeEntry : XposedModule() {
         hookBefore("launcher.menu", m) { chain ->
             if (!cfg(LocalConfig.PREF_CLEAN_FOOTER)) return@hookBefore
             val c = ctx() ?: return@hookBefore
-            val hidden = LocalConfig.getHiddenDiscover(c)
+            val hidden = hookPrefs()?.let { ConfigBus.hookString(it, LocalConfig.KEY_DISCOVER).split(",").map { x -> x.trim() }.filter { x -> x.isNotEmpty() }.toSet() } ?: emptySet()
             if (hidden.isEmpty()) return@hookBefore
             val menu = chain.args.firstOrNull() as? Menu ?: return@hookBefore
             for (i in menu.size() - 1 downTo 0) {

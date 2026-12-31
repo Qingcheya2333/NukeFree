@@ -134,7 +134,7 @@ object LocalConfig {
     fun getHiddenDiscover(context: Context): Set<String> =
         getString(context, KEY_HIDDEN_DISCOVER).split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-    private fun parsePairs(raw: String): Map<String, String> {
+    fun parsePairs(raw: String): Map<String, String> {
         if (raw.isBlank()) return emptyMap()
         return raw.split("\n").mapNotNull { line ->
             val i = line.indexOf('=')

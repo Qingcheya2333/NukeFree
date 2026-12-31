@@ -95,7 +95,7 @@ private fun MainScreen(xposedLoaded: Boolean) {
         )
         Text(context.getString(R.string.group_wechat), fontSize = 18.sp)
         toggles.forEach { (key, title, desc) ->
-            var on by remember(key) { mutableStateOf(LocalConfig.getBool(context, key)) }
+            var on by remember(key) { mutableStateOf(ConfigBus.getBool(context, key)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, fontSize = 15.sp)
@@ -103,7 +103,7 @@ private fun MainScreen(xposedLoaded: Boolean) {
                 }
                 Switch(checked = on, onCheckedChange = {
                     on = it
-                    LocalConfig.setBool(context, key, it)
+                    ConfigBus.putBool(context, key, it)
                 })
             }
             if (key == LocalConfig.PREF_REPLACE_AVATAR) {
