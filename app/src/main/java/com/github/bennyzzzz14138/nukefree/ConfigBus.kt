@@ -1,81 +1,49 @@
 package com.github.bennyzzzz14138.nukefree
 
 import android.content.Context
-import io.github.libxposed.service.XposedService
-import io.github.libxposed.service.XposedServiceHelper
+import java.io.File
 
 /**
- * 配置中枢（libxposed 102）：
- *  - 模块 App 侧：经 XposedServiceHelper 绑定框架服务，把开关写进 RemotePreferences
- *    （group = "nukefree_config"），微信进程里的 hook 通过 XposedInterface.getRemotePreferences
- *    读同一 group —— 这是 API 102 下模块 App 与 hook 进程共享配置的唯一官方通道
- *    （新框架不再 hook 模块 App 自己，MODE_PRIVATE SharedPreferences 无法跨进程）。
- *  - 服务未绑定（框架没装/未启用模块）时回退 App 本地 SharedPreferences，
- *    保证设置页仍可用；启用模块后以远程配置为准。
- *  - 复杂数据（头像映射/回复规则/快捷短语/隐藏列表）存 JSON 字符串键，两端同构解析。
+ * 配置中枢（微信侧文件存储）：
+ *  - 配置文件：/data/data/com.tencent.mm/files/WechatXposed/nukefree.cfg（properties 格式）
+ *  - 微信内长按菜单读写该文件（微信进程天然有权限）
+ *  - hook 各功能在同一进程内直接读文件，开关改动重启微信后生效
+ *  - 模块 App 无法直接访问微信私有目录，设置页仅展示说明与导出导入参考
  */
 object ConfigBus {
+    private const val DIR = "/data/data/com.tencent.mm/files/WechatXposed"
+    private const val FILE = "$DIR/nukefree.cfg"
 
-    const val GROUP = "nukefree_config"
+    fun configFile(): File = File(FILE)
 
-    @Volatile
-    private var service: XposedService? = null
-
-    /** 在模块 App 的 Application.onCreate 里调用 */
-    fun init() {
+    fun readAll(): MutableMap<String, String> {
+        val map = LinkedHashMap<String, String>()
         runCatching {
-            XposedServiceHelper.registerListener(object : XposedServiceHelper.OnServiceListener {
-                override fun onServiceBind(s: XposedService) {
-                    service = s
+            val f = configFile()
+            if (f.exists()) {
+                f.readLines().forEach { line ->
+                    val i = line.indexOf('=')
+                    if (i > 0) map[line.substring(0, i).trim()] = line.substring(i + 1).trim()
                 }
+            }
+        }
+        return map
+    }
 
-                override fun onServiceDied(s: XposedService) {
-                    if (service === s) service = null
-                }
-            })
+    fun getBool(key: String, def: Boolean = false): Boolean =
+        readAll()[key]?.toBooleanStrictOrNull() ?: def
+
+    fun getString(key: String, def: String = ""): String =
+        readAll()[key] ?: def
+
+    fun putAll(values: Map<String, String>) {
+        runCatching {
+            val f = configFile()
+            f.parentFile?.mkdirs()
+            val merged = readAll().apply { putAll(values) }
+            f.writeText(merged.entries.joinToString("\n") { "${it.key}=${it.value}" })
         }
     }
 
-    private fun remote(): android.content.SharedPreferences? = try {
-        service?.getRemotePreferences(GROUP)
-    } catch (_: Throwable) {
-        null
-    }
-
-    private fun local(ctx: Context): android.content.SharedPreferences =
-        ctx.getSharedPreferences("nukefree_local_fallback", Context.MODE_PRIVATE)
-
-    fun isRemoteAvailable(): Boolean = remote() != null
-
-    fun putBool(ctx: Context, key: String, value: Boolean) {
-        val ed = remote()?.edit()
-        if (ed != null) {
-            ed.putBoolean(key, value).apply()
-        } else {
-            local(ctx).edit().putBoolean(key, value).apply()
-        }
-        LocalConfig.setBool(ctx, key, value) // 本地镜像，导出/导入仍完整
-    }
-
-    fun getBool(ctx: Context, key: String, def: Boolean = false): Boolean {
-        remote()?.let { return it.getBoolean(key, LocalConfig.getBool(ctx, key, def)) }
-        return LocalConfig.getBool(ctx, key, def)
-    }
-
-    fun putString(ctx: Context, key: String, value: String) {
-        remote()?.edit()?.putString(key, value)?.apply()
-        LocalConfig.setString(ctx, key, value)
-    }
-
-    fun getString(ctx: Context, key: String, def: String = ""): String {
-        remote()?.let { return it.getString(key, LocalConfig.getString(ctx, key, def)) }
-        return LocalConfig.getString(ctx, key, def)
-    }
-
-    /** hook 进程侧只读入口（key 同构） */
-    fun hookBool(prefs: android.content.SharedPreferences, key: String, def: Boolean): Boolean =
-        prefs.getBoolean(key, def)
-
-    fun hookString(prefs: android.content.SharedPreferences, key: String, def: String): String =
-        prefs.getString(key, def) ?: def
+    fun putBool(key: String, value: Boolean) = putAll(mapOf(key to value.toString()))
 }

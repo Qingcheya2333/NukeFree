@@ -68,10 +68,7 @@ private fun MainScreen(xposedLoaded: Boolean) {
         Spacer(Modifier.height(8.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = if (xposedLoaded)
-                    context.getString(R.string.status_active)
-                else
-                    context.getString(R.string.status_inactive),
+                text = "功能开关统一在微信内长按右上角 + 打开菜单配置；本页仅作说明与数据编辑参考",
                 modifier = Modifier.padding(12.dp),
                 fontSize = 14.sp
             )
@@ -95,16 +92,14 @@ private fun MainScreen(xposedLoaded: Boolean) {
         )
         Text(context.getString(R.string.group_wechat), fontSize = 18.sp)
         toggles.forEach { (key, title, desc) ->
-            var on by remember(key) { mutableStateOf(ConfigBus.getBool(context, key)) }
+            var on by remember(key) { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, fontSize = 15.sp)
                     Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = on, onCheckedChange = {
-                    on = it
-                    ConfigBus.putBool(context, key, it)
-                })
+                // App 无法写微信私有目录：开关统一在微信内长按右上角 + 配置
+                Text("在微信内配置", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
             }
             if (key == LocalConfig.PREF_REPLACE_AVATAR) {
                 Button(onClick = { editing = "avatar" }, modifier = Modifier.height(34.dp)) { Text("配置好友头像映射") }

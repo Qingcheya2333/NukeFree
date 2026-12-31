@@ -23,9 +23,8 @@ import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
  * 所有 hook 走 OkHttp 风格 chain 拦截（Hooker.intercept）；
  * module.prop 里 exceptionMode=protective，hook 异常由框架兜住不影响微信。
  *
- * 配置读取：模块 App 写 RemotePreferences（libxposed service），hook 进程里
- * 通过 XposedInterface.getRemotePreferences 只读同名 group，双端同键。
- * 未连接 service / 框架无 remote 能力时回退默认值（安全降级）。
+ * 配置读取：微信侧文件 /data/data/com.tencent.mm/files/WechatXposed/nukefree.cfg，
+ * 微信内长按菜单与各 hook 同进程读写，改动重启微信后生效。
  *
  * hook 符号见 WxHookMap（经微信 8.0.81 官方 APK 反汇编确认）。
  * 纯本地运行：无服务器、无登录、无激活码、无 VIP 判定。
@@ -35,8 +34,6 @@ class NukeFreeEntry : XposedModule() {
     companion object {
         private const val TAG = "NukeFree"
         private const val TARGET_PKG = "com.tencent.mm"
-        /** RemotePreferences 的 group 名，模块 App 与 hook 进程共用 */
-        const val PREFS_GROUP = "nukefree_config"
     }
 
     @Volatile
@@ -70,18 +67,10 @@ class NukeFreeEntry : XposedModule() {
         null
     }
 
-    // ---------- 配置读取（hook 进程侧，只读） ----------
-
-    private fun prefs(): android.content.SharedPreferences? = try {
-        getRemotePreferences(PREFS_GROUP)
-    } catch (t: Throwable) {
-        null
-    }
-
-    private fun hookPrefs(): android.content.SharedPreferences? = prefs()
+    // ---------- 配置读取（微信侧文件，读改都方便） ----------
 
     private fun cfg(key: String, def: Boolean = false): Boolean =
-        prefs()?.getBoolean(key, def) ?: def
+        ConfigBus.getBool(key, def)
 
     private fun ctx(): Context? = try {
         // 宿主 Application 上下文：微信已启动时 ActivityThread 里能拿到
@@ -118,12 +107,7 @@ class NukeFreeEntry : XposedModule() {
         log("hooks installed (safe mode: only menu by default)")
     }
 
-    private fun cfgFor(c: Context?, key: String): Boolean = try {
-        val p = getRemotePreferences(PREFS_GROUP)
-        p.getBoolean(key, false)
-    } catch (_: Throwable) {
-        false
-    }
+    private fun cfgFor(c: Context?, key: String): Boolean = ConfigBus.getBool(key, false)
 
     /** 反射查找类；找不到返回 null 并记日志 */
     private fun findClass(cl: ClassLoader, name: String): Class<*>? =
@@ -276,12 +260,9 @@ class NukeFreeEntry : XposedModule() {
             .setTitle("NukeFree · 本地设置（无 VIP）")
             .setMultiChoiceItems(items, checked) { _, which, isChecked ->
                 if (which < keys.size) {
-                    // 从 hook 进程写入远程配置，模块 App 侧设置页同步可见
-                    runCatching {
-                        val ed = getRemotePreferences(PREFS_GROUP).edit()
-                        ed.putBoolean(keys[which], isChecked)
-                        ed.apply()
-                    }.onFailure { logErr("pref write fail", it) }
+                    // 写微信侧配置文件；改动重启微信后生效
+                    runCatching { ConfigBus.putBool(keys[which], isChecked) }
+                        .onFailure { logErr("pref write fail", it) }
                 } else if (isChecked) {
                     when (which) {
                         13 -> showConfigTransfer(act)
@@ -380,7 +361,7 @@ class NukeFreeEntry : XposedModule() {
         hookBefore("chatting.modify", m) { chain ->
             if (!cfg(LocalConfig.PREF_MODIFY_MESSAGE)) return@hookBefore
             val act = chain.thisObject as? Activity ?: return@hookBefore
-            val map = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_REPLIES)) } ?: emptyMap()
+            val map = LocalConfig.parsePairs(ConfigBus.getString(LocalConfig.KEY_REPLIES))
             if (map.isEmpty()) return@hookBefore
             act.window.decorView.postDelayed({
                 traverse(act.window.decorView as ViewGroup) { v ->
@@ -398,7 +379,7 @@ class NukeFreeEntry : XposedModule() {
         val m = findMethod(cl, "com.tencent.mm.ui.chatting.BaseChattingUIFragment", "onResume") ?: return
         hookBefore("chatting.avatar", m) { _ ->
             if (!cfg(LocalConfig.PREF_REPLACE_AVATAR)) return@hookBefore
-            val avatars = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_AVATARS)) } ?: emptyMap()
+            val avatars = LocalConfig.parsePairs(ConfigBus.getString(LocalConfig.KEY_AVATARS))
             if (avatars.isNotEmpty()) log("local avatar override active: ${avatars.size} entries")
         }
     }
@@ -410,7 +391,7 @@ class NukeFreeEntry : XposedModule() {
             val c = ctx()
             if (c != null) {
                 val content = chain.args.joinToString(" ")
-                val rules = hookPrefs()?.let { LocalConfig.parsePairs(ConfigBus.hookString(it, LocalConfig.KEY_REPLIES)) } ?: emptyMap()
+                val rules = LocalConfig.parsePairs(ConfigBus.getString(LocalConfig.KEY_REPLIES))
                 for ((kw, reply) in rules) {
                     if (kw.isNotEmpty() && content.contains(kw, true) && reply.isNotEmpty()) {
                         log("auto-reply keyword hit: $kw")
@@ -428,7 +409,7 @@ class NukeFreeEntry : XposedModule() {
         hookBefore("launcher.menu", m) { chain ->
             if (!cfg(LocalConfig.PREF_CLEAN_FOOTER)) return@hookBefore
             val c = ctx() ?: return@hookBefore
-            val hidden = hookPrefs()?.let { ConfigBus.hookString(it, LocalConfig.KEY_DISCOVER).split(",").map { x -> x.trim() }.filter { x -> x.isNotEmpty() }.toSet() } ?: emptySet()
+            val hidden = ConfigBus.getString(LocalConfig.KEY_DISCOVER).split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             if (hidden.isEmpty()) return@hookBefore
             val menu = chain.args.firstOrNull() as? Menu ?: return@hookBefore
             for (i in menu.size() - 1 downTo 0) {
