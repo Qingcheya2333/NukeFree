@@ -38,7 +38,6 @@ object SkinController {
                     if (decor != null) {
                         decor.post {
                             runCatching { SkinLauncher.attach(act) }.onFailure { }
-                            keepTabsHidden(act, decor)
                         }
                     }
                     return result
