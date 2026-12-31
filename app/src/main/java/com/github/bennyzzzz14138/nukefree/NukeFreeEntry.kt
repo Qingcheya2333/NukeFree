@@ -146,6 +146,9 @@ class NukeFreeEntry : XposedModule() {
         executable: java.lang.reflect.Executable,
         before: (Chain) -> Unit
     ) {
+        if (java.lang.reflect.Modifier.isAbstract(executable.modifiers)) {
+            log("skip abstract: $tag"); return
+        }
         runCatching {
             hook(executable).setId(tag).intercept(object : Hooker {
                 override fun intercept(chain: Chain): Any? {
@@ -164,6 +167,9 @@ class NukeFreeEntry : XposedModule() {
         executable: java.lang.reflect.Executable,
         body: (Chain) -> Any?
     ) {
+        if (java.lang.reflect.Modifier.isAbstract(executable.modifiers)) {
+            log("skip abstract: $tag"); return
+        }
         runCatching {
             hook(executable).setId(tag).intercept(object : Hooker {
                 override fun intercept(chain: Chain): Any? = try {
@@ -183,10 +189,12 @@ class NukeFreeEntry : XposedModule() {
         body: (Chain) -> Any?
     ) {
         val c = findClass(cl, clsName) ?: return
-        val found = c.declaredMethods.filter { it.name == method } +
-            c.methods.filter { it.name == method && it.declaringClass == c }
-        if (found.isEmpty()) { log("no methods: $clsName.$method"); return }
-        for (m in found.distinctBy { it.toString() }) {
+        val found = (c.declaredMethods.filter { it.name == method } +
+            c.methods.filter { it.name == method && it.declaringClass == c })
+            .filter { !java.lang.reflect.Modifier.isAbstract(it.modifiers) }
+            .distinctBy { it.toString() }
+        if (found.isEmpty()) { log("no concrete methods: $clsName.$method"); return }
+        for (m in found) {
             hookIntercept("$clsName.$method", m, body)
         }
     }
