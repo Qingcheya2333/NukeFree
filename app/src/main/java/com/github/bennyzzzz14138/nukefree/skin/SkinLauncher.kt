@@ -233,19 +233,7 @@ object SkinLauncher {
             gravity = Gravity.TOP or Gravity.END
         })
 
-        // 独立设置按钮（齿轮）：点它直接打开 NukeFree 菜单，不依赖长按
-        val gear = FrameLayout(ctx).apply {
-            background = SkinDrawables.round(ctx, SkinTokens.withAlpha(Color.BLACK, 0.06f), 12f)
-            isClickable = true
-        }
-        val gearIcon = IconView(ctx, IconView.Icon.SETTINGS, SkinTokens.TXT, 3.6f)
-        gear.addView(gearIcon, FrameLayout.LayoutParams(dp(ctx, 18f), dp(ctx, 18f)).apply { gravity = Gravity.CENTER })
-        gear.setOnClickListener { MenuDialogs.showLocalMenu(activity) }
-        railBody.addView(gear, FrameLayout.LayoutParams(dp(ctx, 38f), dp(ctx, 38f)).apply {
-            leftMargin = dp(ctx, 9f)
-            bottomMargin = dp(ctx, 11f + 52f + 8f)
-            gravity = Gravity.BOTTOM or Gravity.START
-        })
+
     }
 
     private fun buildNav(ctx: Context) {
@@ -453,6 +441,30 @@ object SkinLauncher {
             topMargin = dp(ctx, 20f + 34f + 10f)
             gravity = Gravity.TOP or Gravity.END
         })
+    }
+
+    // ---------------- 设置齿轮（decor 顶层，不依赖 ViewPager 就绪） ----------------
+
+    /** 由 NukeFreeEntry 在 LauncherUI.onCreate 后轮询调用；皮肤没 build 也能点 */
+    fun attachGear(act: Activity, decor: ViewGroup) {
+        val TAG = "nukefree_gear"
+        if (decor.findViewWithTag<View>(TAG) != null) return
+        val ctx = act
+        val gear = FrameLayout(ctx).apply {
+            tag = TAG
+            background = SkinDrawables.round(ctx, SkinTokens.withAlpha(Color.BLACK, 0.10f), 16f)
+            isClickable = true
+        }
+        val gearIcon = IconView(ctx, IconView.Icon.SETTINGS, SkinTokens.TXT, 3.6f)
+        gear.addView(gearIcon, FrameLayout.LayoutParams(dp(ctx, 20f), dp(ctx, 20f)).apply { gravity = Gravity.CENTER })
+        gear.setOnClickListener { MenuDialogs.showLocalMenu(act) }
+        // 左下角悬浮，避开微信底栏与侧栏区域
+        decor.addView(gear, FrameLayout.LayoutParams(dp(ctx, 46f), dp(ctx, 46f)).apply {
+            leftMargin = dp(ctx, 20f)
+            bottomMargin = dp(ctx, 90f)
+            gravity = Gravity.BOTTOM or Gravity.START
+        })
+        log("gear attached on decor")
     }
 
     // ---------------- 动画 ----------------

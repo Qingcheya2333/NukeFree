@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.util.Log
 import com.github.bennyzzzz14138.nukefree.skin.SkinController
+import com.github.bennyzzzz14138.nukefree.skin.SkinLauncher
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Chain
 import io.github.libxposed.api.XposedInterface.Hooker
@@ -219,18 +220,23 @@ class NukeFreeEntry : XposedModule() {
             override fun run() {
                 attempt++
                 val decor = act.window?.decorView as? ViewGroup
-                val plus = decor?.let { findMoreButton(it) }
-                if (plus != null) {
-                    plus.isLongClickable = true
-                    plus.setOnLongClickListener {
-                        MenuDialogs.showLocalMenu(act)
-                        true
+                val decorVG = act.window?.decorView as? ViewGroup
+                if (decorVG != null) {
+                    // 齿轮按钮：不依赖找到 + 按钮，每次都确保挂上
+                    runCatching { SkinLauncher.attachGear(act, decorVG) }
+                    val plus = findMoreButton(decorVG)
+                    if (plus != null) {
+                        plus.isLongClickable = true
+                        plus.setOnLongClickListener {
+                            MenuDialogs.showLocalMenu(act)
+                            true
+                        }
+                        log("local menu attached after $attempt attempts")
+                        return
                     }
-                    log("local menu attached after $attempt attempts")
-                    return
                 }
                 if (attempt < 30 && !act.isFinishing) handler.postDelayed(this, 500)
-                else log("menu attach gave up after $attempt attempts")
+                else log("menu attach gave up after $attempt attempts (gear still available)")
             }
         }
         handler.postDelayed(task, 800)
