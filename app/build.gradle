@@ -12,8 +12,8 @@ android {
         applicationId 'com.github.bennyzzzz14138.nukefree'
         minSdk 27
         targetSdk 35
-        versionCode 9
-        versionName '1.5.3-wx8.0.81'
+        versionCode 10
+        versionName '1.5.4-wx8.0.81'
     }
 
     buildTypes {

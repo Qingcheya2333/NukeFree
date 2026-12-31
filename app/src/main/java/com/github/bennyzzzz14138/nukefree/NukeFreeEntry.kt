@@ -201,32 +201,74 @@ class NukeFreeEntry : XposedModule() {
         }
     }
 
-    /** 长按微信首页右上角「+」打开本地设置面板 */
+    /** 长按微信首页右上角「+」打开本地设置面板（延迟轮询直到按钮出现） */
     private fun hookLauncherUi(cl: ClassLoader) {
         val m = findMethod(cl, WxHookMap.LAUNCHER_UI, WxHookMap.LAUNCHER_ON_CREATE, Bundle::class.java) ?: return
         hookBefore("LauncherUI.menu", m) { chain ->
             val act = chain.thisObject as? Activity ?: return@hookBefore
             WxHost.context = act.applicationContext
-            act.window.decorView.post {
-                val plus = findMoreButton(act.window.decorView as ViewGroup) ?: return@post
-                plus.isLongClickable = true
-                plus.setOnLongClickListener {
-                    showLocalMenu(act)
-                    true
-                }
-                log("local menu attached on LauncherUI")
-            }
+            scheduleMenuAttach(act)
         }
     }
 
+    /** 按钮在 Fragment inflate 后才出现：每 500ms 试一次，最多 30 次 */
+    private fun scheduleMenuAttach(act: Activity) {
+        var attempt = 0
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val task = object : Runnable {
+            override fun run() {
+                attempt++
+                val decor = act.window?.decorView as? ViewGroup
+                val plus = decor?.let { findMoreButton(it) }
+                if (plus != null) {
+                    plus.isLongClickable = true
+                    plus.setOnLongClickListener {
+                        showLocalMenu(act)
+                        true
+                    }
+                    log("local menu attached after $attempt attempts")
+                    return
+                }
+                if (attempt < 30 && !act.isFinishing) handler.postDelayed(this, 500)
+                else log("menu attach gave up after $attempt attempts")
+            }
+        }
+        handler.postDelayed(task, 800)
+    }
+
+    /** 右上角「+」按钮：优先 contentDescription 匹配，退化为右上角区域的中型可点击图 View */
     private fun findMoreButton(root: ViewGroup): View? {
+        // 1) 描述匹配
+        findMoreByDescription(root)?.let { return it }
+        // 2) 位置匹配：屏幕右上 1/4 区域内的可点击小视图
+        return findMoreByPosition(root)
+    }
+
+    private fun findMoreByDescription(root: ViewGroup): View? {
         for (i in 0 until root.childCount) {
             val v = root.getChildAt(i) ?: continue
             val desc = v.contentDescription?.toString().orEmpty()
-            if ((desc.contains("更多") || desc.contains("More") || desc.contains("more")) &&
+            if ((desc.contains("更多") || desc.contains("More") || desc.contains("more") ||
+                 desc.contains("添加") || desc == "+") &&
                 !desc.contains("小程序") && v.visibility == View.VISIBLE
             ) return v
-            if (v is ViewGroup) findMoreButton(v)?.let { return it }
+            if (v is ViewGroup) findMoreByDescription(v)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findMoreByPosition(root: ViewGroup): View? {
+        val d = root.resources.displayMetrics
+        for (i in 0 until root.childCount) {
+            val v = root.getChildAt(i) ?: continue
+            if (v.visibility != View.VISIBLE) continue
+            if (v.isClickable && v.width in (20..160) && v.height in (20..160)) {
+                val loc = IntArray(2); v.getLocationOnScreen(loc)
+                if (loc[0] > d.widthPixels * 0.72 && loc[1] < d.heightPixels * 0.18) {
+                    return v
+                }
+            }
+            if (v is ViewGroup) findMoreByPosition(v)?.let { return it }
         }
         return null
     }
