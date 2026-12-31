@@ -3,6 +3,7 @@ package com.github.bennyzzzz14138.nukefree.skin
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -549,7 +550,63 @@ object SkinLauncher {
         if (index == 0) searchInput.hint = "搜索聊天记录" else if (index == 1) searchInput.hint = "搜索联系人"
     }
 
-    // ---------------- 会话行 ----------------
+    // ---------------- 会话行替换（供 SkinController 调用） ----------------
+
+    /**
+     * 替换微信会话行：从 Chain 里取 position 与 m4 模型，返回我们的行视图，
+     * 点击走 LauncherUI.startChatting(username, null, false) 原生入口。
+     * 换行后微信原行视图被丢弃（含其头像加载协程），无副作用。
+     */
+    fun replaceConversationRow(chain: Any, position: Int): android.view.View? {
+        val ch = chain as io.github.libxposed.api.XposedInterface.Chain
+        val model = ch.args.getOrNull(0)
+        val username = runCatching {
+            val cl = model.javaClass.getMethod("e1")
+            cl.invoke(model) as? String
+        }.getOrNull() ?: return null
+        val digest = runCatching {
+            model.javaClass.getMethod("y0").invoke(model) as? String
+        }.getOrNull() ?: ""
+        val unread = runCatching {
+            model.javaClass.getMethod("Y0").invoke(model) as? Int
+        }.getOrNull() ?: 0
+        val convTime = runCatching {
+            model.javaClass.getMethod("w0").invoke(model) as? Long
+        }.getOrNull() ?: 0L
+        val flag = runCatching {
+            model.javaClass.getMethod("F0").invoke(model) as? Long
+        }.getOrNull() ?: 0L
+        val isGroup = username.endsWith("@chatroom")
+        val muted = (flag and 0x40L) != 0L // 常见静默位
+        val name = displayName(username)
+        val timeText = formatTime(convTime)
+        val row = buildRow(position, model, name, digest, timeText, unread, isGroup, muted)
+        row.setOnClickListener {
+            runCatching {
+                activity.javaClass.getMethod("startChatting",
+                    String::class.java, Bundle::class.java, Boolean::class.javaPrimitiveType)
+                    .invoke(activity, username, null, false)
+            }
+        }
+        return row
+    }
+
+    private fun displayName(username: String): String = when {
+        username == "filehelper" -> "文件传输助手"
+        username.startsWith("gh_") -> "公众号"
+        else -> username
+    }
+
+    private fun formatTime(ms: Long): String {
+        if (ms <= 0) return ""
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        val now = java.util.Calendar.getInstance()
+        return when {
+            cal.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR) ->
+                String.format("%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+            else -> String.format("%d/%d", cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        }
+    }
 
     private fun buildRow(
         position: Int,
@@ -650,6 +707,19 @@ object SkinLauncher {
             rightMargin = 0
             gravity = Gravity.CENTER_VERTICAL
         })
+
+        // 设计稿 itemRise：opacity 0→1、translateY 14px→0、spring-out .42s（每次滚动复用不再放）
+        if (row.tag != "animated") {
+            row.tag = "animated"
+            row.alpha = 0f
+            row.translationY = dp(ctx, 14f).toFloat()
+            row.animate().alpha(1f).translationY(0f)
+                .setDuration(SkinTokens.DUR_ITEM_RISE)
+                .setInterpolator(android.view.animation.PathInterpolator(
+                    SkinTokens.SPRING_OUT[0], SkinTokens.SPRING_OUT[1],
+                    SkinTokens.SPRING_OUT[2], SkinTokens.SPRING_OUT[3]))
+                .start()
+        }
         return row
     }
 

@@ -13,13 +13,16 @@ import io.github.libxposed.api.XposedInterface.Hooker
 /**
  * 皮肤挂载控制器（libxposed 102）。
  *
- * 微信 8.0.81 的底部 Tab 由 MainTabUI 在 doOnCreate 里动态 removeView/addView，
- * 单次 GONE 会被重建覆盖——所以用 OnGlobalLayout 持续监听隐藏，并在皮肤开启期间
- * 把 ViewPager 加内边距（给侧栏留出空间），实现"侧栏 + 面板"的覆盖式改造。
+ * 覆盖式改造：
+ *  1) 持续隐藏微信底栏（MainTabUI 会重建 tab，用 OnGlobalLayout 常驻隐藏）
+ *  2) 左侧导航栏 + 面板外壳（SkinLauncher）
+ *  3) 会话行替换：hook t2.getView 及其子类，返回设计稿行视图，
+ *     点击走 LauncherUI.startChatting(username) 原生入口
  */
 object SkinController {
 
     fun install(xp: XposedInterface, cl: ClassLoader, enabled: (android.content.Context) -> Boolean) {
+        // A) LauncherUI.onCreate：延迟装配外壳
         runCatching {
             val launcher = Class.forName("com.tencent.mm.ui.LauncherUI", false, cl)
             val m = launcher.getDeclaredMethod("onCreate", Bundle::class.java)
@@ -39,12 +42,45 @@ object SkinController {
                 }
             })
         }.onFailure { }
+
+        // B) 会话行替换：hook t2.getView（基类覆盖所有子类的未覆写调用）+ 子类覆写版
+        runCatching {
+            val t2 = Class.forName("com.tencent.mm.ui.conversation.t2", false, cl)
+            val gv = t2.getDeclaredMethod("getView",
+                Int::class.javaPrimitiveType, View::class.java, ViewGroup::class.java)
+            xp.hook(gv).setId("skin.convrow.t2").intercept(object : Hooker {
+                override fun intercept(chain: Chain): Any? {
+                    if (!enabledFor(chain)) return chain.proceed()
+                    val pos = chain.args[0] as Int
+                    val row = SkinLauncher.replaceConversationRow(chain, pos)
+                    return row ?: chain.proceed()
+                }
+            })
+            for (sub in listOf("c9", "k", "v0", "xb")) {
+                runCatching {
+                    val c = Class.forName("com.tencent.mm.ui.conversation.$sub", false, cl)
+                    val sm = c.getDeclaredMethod("getView",
+                        Int::class.javaPrimitiveType, View::class.java, ViewGroup::class.java)
+                    xp.hook(sm).setId("skin.convrow.$sub").intercept(object : Hooker {
+                        override fun intercept(chain: Chain): Any? {
+                            if (!enabledFor(chain)) return chain.proceed()
+                            val pos = chain.args[0] as Int
+                            val row = SkinLauncher.replaceConversationRow(chain, pos)
+                            return row ?: chain.proceed()
+                        }
+                    })
+                }.onFailure { }
+            }
+        }.onFailure { }
     }
 
-    /** 持续监听：微信重建 tab 就再隐藏（OnGlobalLayout 在皮肤开启期间常驻） */
+    /** 皮肤开关读取（微信侧配置文件） */
+    private fun enabledFor(chain: Chain): Boolean =
+        ConfigBus.getBool(LocalConfig.PREF_UI_SKIN)
+
+    /** 持续隐藏底栏（微信会重建 tab） */
     private fun keepTabsHidden(act: Activity, decor: ViewGroup) {
-        val vto = decor.viewTreeObserver
-        vto.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+        decor.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
             private var lastHidden: View? = null
             override fun onGlobalLayout() {
                 if (!ConfigBus.getBool(LocalConfig.PREF_UI_SKIN)) return
