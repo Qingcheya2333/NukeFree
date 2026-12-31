@@ -17,6 +17,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.github.bennyzzzz14138.nukefree.MenuDialogs
 import java.lang.ref.WeakReference
 
 /**
@@ -144,11 +145,13 @@ object SkinLauncher {
             bottomMargin = dp(ctx, SkinTokens.APP_MARGIN_BOTTOM)
         })
 
-        // 状态栏背景（浅色渐变）
+        // 状态栏 + 标题栏遮罩：盖住微信原生顶栏，让内容区视觉上移
         val statusBg = View(ctx).apply {
             background = SkinDrawables.phoneBackground(ctx)
         }
-        decor.addView(statusBg, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, statusBar + dp(ctx, 6f)))
+        decor.addView(statusBg, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, statusBar + dp(ctx, 56f)
+        ))
 
         // 面板标题区（先加，侧栏最后加保证在最顶层）
         header = FrameLayout(ctx).apply {
@@ -229,6 +232,20 @@ object SkinLauncher {
             topMargin = dp(ctx, 15f)
             gravity = Gravity.TOP or Gravity.END
         })
+
+        // 独立设置按钮（齿轮）：点它直接打开 NukeFree 菜单，不依赖长按
+        val gear = FrameLayout(ctx).apply {
+            background = SkinDrawables.round(ctx, SkinTokens.withAlpha(Color.BLACK, 0.06f), 12f)
+            isClickable = true
+        }
+        val gearIcon = IconView(ctx, IconView.Icon.SETTINGS, SkinTokens.TXT, 3.6f)
+        gear.addView(gearIcon, FrameLayout.LayoutParams(dp(ctx, 18f), dp(ctx, 18f)).apply { gravity = Gravity.CENTER })
+        gear.setOnClickListener { MenuDialogs.showLocalMenu(act) }
+        railBody.addView(gear, FrameLayout.LayoutParams(dp(ctx, 38f), dp(ctx, 38f)).apply {
+            leftMargin = dp(ctx, 9f)
+            bottomMargin = dp(ctx, 11f + 52f + 8f)
+            gravity = Gravity.BOTTOM or Gravity.START
+        })
     }
 
     private fun buildNav(ctx: Context) {
@@ -259,8 +276,10 @@ object SkinLauncher {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-            item.addView(lbl, FrameLayout.LayoutParams(dp(ctx, 90f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp(ctx, 14f + 22f + 13f); gravity = Gravity.CENTER_VERTICAL
+            item.addView(lbl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(ctx, 14f + 22f + 13f)
+                rightMargin = dp(ctx, 10f)
+                gravity = Gravity.CENTER_VERTICAL
             })
             labels.add(lbl)
             navItems.add(item)
@@ -311,6 +330,8 @@ object SkinLauncher {
             leftMargin = dp(ctx, 8f + 32f + 9f)
             gravity = Gravity.CENTER_VERTICAL
         })
+        card.isClickable = true
+        card.setOnClickListener { MenuDialogs.showLocalMenu(act) }
 
         meCard = card
         railBody.addView(card, FrameLayout.LayoutParams(dp(ctx, 56f), dp(ctx, 52f)).apply {

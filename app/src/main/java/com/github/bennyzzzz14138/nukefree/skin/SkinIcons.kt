@@ -21,7 +21,7 @@ class IconView(
 
     enum class Icon {
         CHAT, CONTACTS, DISCOVER, ME,
-        PLUS, SEARCH, BACK, MORE, IMAGE, EMOJI, VOICE, CHEVRON, MUTE
+        PLUS, SEARCH, BACK, MORE, IMAGE, EMOJI, VOICE, CHEVRON, MUTE, SETTINGS
     }
 
     private var strokeUnits: Float = strokeWidthPx
@@ -151,6 +151,18 @@ class IconView(
                 p.reset(); p.moveTo(16.5f, 7f)
                 p.cubicTo(19f, 10f, 19f, 14f, 16.5f, 17f)
                 canvas.drawPath(p, paint)
+            }
+            Icon.SETTINGS -> {
+                canvas.drawCircle(12f, 12f, 3.1f, paint)
+                // 齿：8 个短刻线
+                for (k in 0 until 8) {
+                    val ang = Math.toRadians((k * 45).toDouble())
+                    val cx = 12f + (6.4f * Math.sin(ang)).toFloat()
+                    val cy = 12f - (6.4f * Math.cos(ang)).toFloat()
+                    val ix = 12f + (8.4f * Math.sin(ang)).toFloat()
+                    val iy = 12f - (8.4f * Math.cos(ang)).toFloat()
+                    canvas.drawLine(cx, cy, ix, iy, paint)
+                }
             }
         }
         canvas.restore()

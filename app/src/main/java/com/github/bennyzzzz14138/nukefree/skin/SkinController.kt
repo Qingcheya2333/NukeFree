@@ -22,6 +22,9 @@ import io.github.libxposed.api.XposedInterface.Hooker
 object SkinController {
 
     fun install(xp: XposedInterface, cl: ClassLoader, enabled: (android.content.Context) -> Boolean) {
+        // A0) 底栏杀手：类级 hook，挂上即隐藏
+        runCatching { installTabKiller(xp, cl) }
+
         // A) LauncherUI.onCreate：延迟装配外壳
         runCatching {
             val launcher = Class.forName("com.tencent.mm.ui.LauncherUI", false, cl)
@@ -78,35 +81,27 @@ object SkinController {
     private fun enabledFor(chain: Chain): Boolean =
         ConfigBus.getBool(LocalConfig.PREF_UI_SKIN)
 
-    /** 持续隐藏底栏（微信会重建 tab） */
-    private fun keepTabsHidden(act: Activity, decor: ViewGroup) {
-        decor.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-            private var lastHidden: View? = null
-            override fun onGlobalLayout() {
-                if (!ConfigBus.getBool(LocalConfig.PREF_UI_SKIN)) return
-                val tab = findTab(decor)
-                if (tab != null && tab !== lastHidden) {
-                    tab.visibility = View.GONE
-                    lastHidden = tab
+    /**
+     * 底栏隐藏：类级 hook onAttachedToWindow，tab 一挂上就 GONE 自身。
+     * MainTabUI 重建多少次都逃不掉；皮肤关闭时不 hook。
+     */
+    private var tabHookInstalled = false
+
+    private fun installTabKiller(xp: XposedInterface, cl: ClassLoader) {
+        if (tabHookInstalled) return
+        runCatching {
+            val tab = Class.forName("com.tencent.mm.ui.LauncherUIBottomTabView", false, cl)
+            val m = tab.getDeclaredMethod("onAttachedToWindow")
+            xp.hook(m).setId("skin.tabkill").intercept(object : Hooker {
+                override fun intercept(chain: Chain): Any? {
+                    val v = chain.thisObject as? View
+                    if (v != null && ConfigBus.getBool(LocalConfig.PREF_UI_SKIN)) {
+                        v.visibility = View.GONE
+                    }
+                    return chain.proceed()
                 }
-            }
-        })
-    }
-
-    private fun findTab(decor: ViewGroup): View? {
-        val out = arrayOf<View?>(null)
-        traverse(decor) { v ->
-            if (out[0] == null && v.javaClass.name == "com.tencent.mm.ui.LauncherUIBottomTabView") {
-                out[0] = v
-            }
-        }
-        return out[0]
-    }
-
-    private fun traverse(v: View, action: (View) -> Unit) {
-        action(v)
-        if (v is ViewGroup) {
-            for (i in 0 until v.childCount) v.getChildAt(i)?.let { traverse(it, action) }
-        }
+            })
+            tabHookInstalled = true
+        }.onFailure { }
     }
 }
