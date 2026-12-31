@@ -2,6 +2,8 @@ package com.github.bennyzzzz14138.nukefree
 
 import android.app.Activity
 import android.content.Context
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
